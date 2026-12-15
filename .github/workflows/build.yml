@@ -53,8 +53,8 @@ jobs:
                   applicationId = "com.ceviri.altyazi"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -129,7 +129,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Oyuna geç.\n3) Altyazı çıkınca ÇEVİR düğmesine bas."
+                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Oyuna geç.\n3) Ekranın altındaki yazıları kendiliğinden çevirir.\n4) Yüzen düğme çeviriyi açıp kapatır."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -242,8 +242,21 @@ jobs:
               private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
               private val translators = HashMap<String, Translator>()
               private var busy = false
-              private var token = 0
-              private var shown = 0
+              private var auto = true
+              private var lastText = ""
+              private var emptyCount = 0
+
+              private val loop = object : Runnable {
+                  override fun run() {
+                      if (!auto) return
+                      if (!busy) {
+                          val s = screenSize()
+                          if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
+                          wantFrame = true
+                      }
+                      handler.postDelayed(this, 1000)
+                  }
+              }
 
               override fun onBind(intent: Intent?): IBinder? = null
 
@@ -275,6 +288,7 @@ jobs:
                   setupDisplay()
                   addButton()
                   addSubtitle()
+                  handler.post(loop)
                   return START_NOT_STICKY
               }
 
@@ -322,7 +336,10 @@ jobs:
                           }
                           img.close()
                           val ready = bmp
-                          if (ready != null) handleFrame(ready)
+                          if (ready != null) {
+                              busy = true
+                              handleFrame(ready)
+                          }
                       }
                   }, handler)
                   return r
@@ -349,16 +366,33 @@ jobs:
                   curH = h
               }
 
+              private fun updateButton() {
+                  button?.text = if (auto) "OTO: AÇIK" else "OTO: KAPALI"
+                  val bg = GradientDrawable()
+                  bg.setColor(if (auto) Color.argb(190, 20, 140, 60) else Color.argb(190, 150, 40, 40))
+                  bg.cornerRadius = 60f
+                  button?.background = bg
+              }
+
+              private fun toggleAuto() {
+                  auto = !auto
+                  updateButton()
+                  if (auto) {
+                      handler.post(loop)
+                  } else {
+                      handler.removeCallbacks(loop)
+                      wantFrame = false
+                      lastText = ""
+                      emptyCount = 0
+                      subtitle?.visibility = View.GONE
+                  }
+              }
+
               private fun addButton() {
                   val b = TextView(this)
-                  b.text = "ÇEVİR"
                   b.setTextColor(Color.WHITE)
-                  b.textSize = 16f
-                  b.setPadding(40, 28, 40, 28)
-                  val bg = GradientDrawable()
-                  bg.setColor(Color.argb(190, 20, 90, 200))
-                  bg.cornerRadius = 60f
-                  b.background = bg
+                  b.textSize = 15f
+                  b.setPadding(36, 24, 36, 24)
                   val lp = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
@@ -367,7 +401,7 @@ jobs:
                       PixelFormat.TRANSLUCENT)
                   lp.gravity = Gravity.TOP or Gravity.START
                   lp.x = 40
-                  lp.y = 300
+                  lp.y = 200
                   var sx = 0f
                   var sy = 0f
                   var ox = 0
@@ -393,13 +427,14 @@ jobs:
                               }
                           }
                           MotionEvent.ACTION_UP -> {
-                              if (!moved) capture()
+                              if (!moved) toggleAuto()
                           }
                       }
                       true
                   }
                   wm.addView(b, lp)
                   button = b
+                  updateButton()
               }
 
               private fun addSubtitle() {
@@ -421,37 +456,35 @@ jobs:
                           WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                       PixelFormat.TRANSLUCENT)
                   lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                  lp.y = 20
+                  lp.y = (curH * 0.30).toInt()
                   wm.addView(t, lp)
                   subtitle = t
               }
 
-              private fun capture() {
-                  if (busy) return
-                  busy = true
-                  subtitle?.visibility = View.GONE
-                  button?.visibility = View.INVISIBLE
-                  val s = screenSize()
-                  if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
-                  val id = ++token
-                  handler.postDelayed({ if (id == token) wantFrame = true }, 300)
-                  handler.postDelayed({
-                      if (id == token && wantFrame) {
-                          wantFrame = false
-                          show("Ekran görüntüsü alınamadı (oyun ekranı korumalı olabilir)")
-                      }
-                  }, 3000)
-              }
-
               private fun handleFrame(full: Bitmap) {
-                  val top = (full.height * 0.55).toInt()
+                  val top = (full.height * 0.70).toInt()
                   val crop = Bitmap.createBitmap(full, 0, top, full.width, full.height - top)
                   recognizer.process(InputImage.fromBitmap(crop, 0))
                       .addOnSuccessListener { res ->
                           val text = res.text.replace("\n", " ").trim()
-                          if (text.isEmpty()) show("Yazı bulunamadı") else translate(text)
+                          if (text.length < 3) {
+                              emptyCount++
+                              if (emptyCount >= 2) {
+                                  subtitle?.visibility = View.GONE
+                                  lastText = ""
+                              }
+                              busy = false
+                          } else {
+                              emptyCount = 0
+                              if (text == lastText) {
+                                  busy = false
+                              } else {
+                                  lastText = text
+                                  translate(text)
+                              }
+                          }
                       }
-                      .addOnFailureListener { show("Yazı okunamadı") }
+                      .addOnFailureListener { busy = false }
               }
 
               private fun translate(text: String) {
@@ -459,7 +492,8 @@ jobs:
                       .addOnSuccessListener { code ->
                           val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
                           if (src == null || src == TranslateLanguage.TURKISH) {
-                              show(text)
+                              subtitle?.visibility = View.GONE
+                              busy = false
                               return@addOnSuccessListener
                           }
                           val tr = translators.getOrPut(src) {
@@ -481,18 +515,17 @@ jobs:
               }
 
               private fun show(msg: String) {
-                  button?.visibility = View.VISIBLE
-                  subtitle?.text = msg
-                  subtitle?.visibility = View.VISIBLE
+                  if (auto) {
+                      subtitle?.text = msg
+                      subtitle?.visibility = View.VISIBLE
+                  }
                   busy = false
-                  val my = ++shown
-                  handler.postDelayed({
-                      if (my == shown) subtitle?.visibility = View.GONE
-                  }, 12000)
               }
 
               override fun onDestroy() {
                   try {
+                      auto = false
+                      handler.removeCallbacks(loop)
                       button?.let { wm.removeView(it) }
                       subtitle?.let { wm.removeView(it) }
                       vd?.release()
