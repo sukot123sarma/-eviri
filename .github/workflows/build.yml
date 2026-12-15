@@ -1,0 +1,517 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Gradle dosyalari
+        run: |
+          mkdir -p app/src/main/java/com/ceviri/altyazi
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "CeviriAltyazi"
+          include(":app")
+          EOF
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx3g
+          EOF
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.ceviri.altyazi"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.ceviri.altyazi"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          dependencies {
+              implementation("com.google.mlkit:text-recognition:16.0.0")
+              implementation("com.google.mlkit:translate:17.0.3")
+              implementation("com.google.mlkit:language-id:17.0.5")
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:label="Çeviri Altyazı"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="sensorLandscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".OverlayService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaProjection"/>
+              </application>
+          </manifest>
+          EOF
+      - name: MainActivity
+        run: |
+          cat > app/src/main/java/com/ceviri/altyazi/MainActivity.kt <<'EOF'
+          package com.ceviri.altyazi
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.media.projection.MediaProjectionManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+              private val reqProjection = 1001
+              private val reqNotif = 1002
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val layout = LinearLayout(this)
+                  layout.orientation = LinearLayout.VERTICAL
+                  layout.gravity = Gravity.CENTER
+                  layout.setPadding(60, 60, 60, 60)
+
+                  val info = TextView(this)
+                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Oyuna geç.\n3) Altyazı çıkınca ÇEVİR düğmesine bas."
+                  info.textSize = 20f
+                  info.gravity = Gravity.CENTER
+
+                  val start = Button(this)
+                  start.text = "Başlat"
+                  start.setOnClickListener { begin() }
+
+                  val stop = Button(this)
+                  stop.text = "Durdur"
+                  stop.setOnClickListener {
+                      stopService(Intent(this, OverlayService::class.java))
+                      Toast.makeText(this, "Durduruldu", Toast.LENGTH_SHORT).show()
+                  }
+
+                  layout.addView(info)
+                  layout.addView(start)
+                  layout.addView(stop)
+                  setContentView(layout)
+              }
+
+              private fun begin() {
+                  if (!Settings.canDrawOverlays(this)) {
+                      Toast.makeText(this, "Açılan ekranda bu uygulamaya izin ver, sonra geri dönüp tekrar Başlat'a bas", Toast.LENGTH_LONG).show()
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+                      return
+                  }
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reqNotif)
+                      return
+                  }
+                  askProjection()
+              }
+
+              override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == reqNotif) askProjection()
+              }
+
+              private fun askProjection() {
+                  val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  startActivityForResult(mpm.createScreenCaptureIntent(), reqProjection)
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == reqProjection && resultCode == RESULT_OK && data != null) {
+                      val i = Intent(this, OverlayService::class.java)
+                      i.putExtra("code", resultCode)
+                      i.putExtra("data", data)
+                      startForegroundService(i)
+                      moveTaskToBack(true)
+                  }
+              }
+          }
+          EOF
+      - name: OverlayService
+        run: |
+          cat > app/src/main/java/com/ceviri/altyazi/OverlayService.kt <<'EOF'
+          package com.ceviri.altyazi
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.graphics.Bitmap
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.GradientDrawable
+          import android.hardware.display.DisplayManager
+          import android.hardware.display.VirtualDisplay
+          import android.media.ImageReader
+          import android.media.projection.MediaProjection
+          import android.media.projection.MediaProjectionManager
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.util.DisplayMetrics
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.TextView
+          import com.google.mlkit.common.model.DownloadConditions
+          import com.google.mlkit.nl.languageid.LanguageIdentification
+          import com.google.mlkit.nl.translate.TranslateLanguage
+          import com.google.mlkit.nl.translate.Translation
+          import com.google.mlkit.nl.translate.Translator
+          import com.google.mlkit.nl.translate.TranslatorOptions
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.TextRecognition
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+
+          class OverlayService : Service() {
+              private lateinit var wm: WindowManager
+              private val handler = Handler(Looper.getMainLooper())
+              private var projection: MediaProjection? = null
+              private var reader: ImageReader? = null
+              private var vd: VirtualDisplay? = null
+              private var curW = 0
+              private var curH = 0
+              private var dpi = 320
+              @Volatile private var wantFrame = false
+              private var button: TextView? = null
+              private var subtitle: TextView? = null
+              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+              private val translators = HashMap<String, Translator>()
+              private var busy = false
+              private var token = 0
+              private var shown = 0
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+              }
+
+              @Suppress("DEPRECATION")
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  startAsForeground()
+                  if (intent == null) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  val code = intent.getIntExtra("code", 0)
+                  val data = intent.getParcelableExtra<Intent>("data")
+                  if (data == null) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  projection = mpm.getMediaProjection(code, data)
+                  projection?.registerCallback(object : MediaProjection.Callback() {
+                      override fun onStop() {
+                          handler.post { stopSelf() }
+                      }
+                  }, handler)
+                  setupDisplay()
+                  addButton()
+                  addSubtitle()
+                  return START_NOT_STICKY
+              }
+
+              private fun startAsForeground() {
+                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  nm.createNotificationChannel(NotificationChannel("ceviri", "Ceviri", NotificationManager.IMPORTANCE_LOW))
+                  val n = Notification.Builder(this, "ceviri")
+                      .setContentTitle("Çeviri Altyazı çalışıyor")
+                      .setSmallIcon(android.R.drawable.ic_menu_search)
+                      .build()
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                  } else {
+                      startForeground(1, n)
+                  }
+              }
+
+              @Suppress("DEPRECATION")
+              private fun screenSize(): IntArray {
+                  val dm = DisplayMetrics()
+                  wm.defaultDisplay.getRealMetrics(dm)
+                  dpi = dm.densityDpi
+                  return intArrayOf(dm.widthPixels, dm.heightPixels)
+              }
+
+              private fun makeReader(w: Int, h: Int): ImageReader {
+                  val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+                  r.setOnImageAvailableListener({ rd ->
+                      val img = try { rd.acquireLatestImage() } catch (e: Exception) { null }
+                      if (img != null) {
+                          val iw = img.width
+                          val ih = img.height
+                          var bmp: Bitmap? = null
+                          if (wantFrame) {
+                              wantFrame = false
+                              try {
+                                  val plane = img.planes[0]
+                                  val pad = plane.rowStride - plane.pixelStride * iw
+                                  val full = Bitmap.createBitmap(iw + pad / plane.pixelStride, ih, Bitmap.Config.ARGB_8888)
+                                  full.copyPixelsFromBuffer(plane.buffer)
+                                  bmp = Bitmap.createBitmap(full, 0, 0, iw, ih)
+                              } catch (e: Exception) {
+                                  bmp = null
+                              }
+                          }
+                          img.close()
+                          val ready = bmp
+                          if (ready != null) handleFrame(ready)
+                      }
+                  }, handler)
+                  return r
+              }
+
+              private fun setupDisplay() {
+                  val s = screenSize()
+                  curW = s[0]
+                  curH = s[1]
+                  val r = makeReader(curW, curH)
+                  reader = r
+                  vd = projection?.createVirtualDisplay("ceviri", curW, curH, dpi,
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler)
+              }
+
+              private fun resetDisplay(w: Int, h: Int) {
+                  val old = reader
+                  val nr = makeReader(w, h)
+                  vd?.resize(w, h, dpi)
+                  vd?.setSurface(nr.surface)
+                  reader = nr
+                  old?.close()
+                  curW = w
+                  curH = h
+              }
+
+              private fun addButton() {
+                  val b = TextView(this)
+                  b.text = "ÇEVİR"
+                  b.setTextColor(Color.WHITE)
+                  b.textSize = 16f
+                  b.setPadding(40, 28, 40, 28)
+                  val bg = GradientDrawable()
+                  bg.setColor(Color.argb(190, 20, 90, 200))
+                  bg.cornerRadius = 60f
+                  b.background = bg
+                  val lp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT)
+                  lp.gravity = Gravity.TOP or Gravity.START
+                  lp.x = 40
+                  lp.y = 300
+                  var sx = 0f
+                  var sy = 0f
+                  var ox = 0
+                  var oy = 0
+                  var moved = false
+                  b.setOnTouchListener { v, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX
+                              sy = e.rawY
+                              ox = lp.x
+                              oy = lp.y
+                              moved = false
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = (e.rawX - sx).toInt()
+                              val dy = (e.rawY - sy).toInt()
+                              if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true
+                              if (moved) {
+                                  lp.x = ox + dx
+                                  lp.y = oy + dy
+                                  wm.updateViewLayout(v, lp)
+                              }
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!moved) capture()
+                          }
+                      }
+                      true
+                  }
+                  wm.addView(b, lp)
+                  button = b
+              }
+
+              private fun addSubtitle() {
+                  val t = TextView(this)
+                  t.setTextColor(Color.WHITE)
+                  t.textSize = 22f
+                  t.gravity = Gravity.CENTER
+                  t.setPadding(120, 20, 120, 20)
+                  val bg = GradientDrawable()
+                  bg.setColor(Color.argb(215, 0, 0, 0))
+                  t.background = bg
+                  t.visibility = View.GONE
+                  val lp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT)
+                  lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                  lp.y = 20
+                  wm.addView(t, lp)
+                  subtitle = t
+              }
+
+              private fun capture() {
+                  if (busy) return
+                  busy = true
+                  subtitle?.visibility = View.GONE
+                  button?.visibility = View.INVISIBLE
+                  val s = screenSize()
+                  if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
+                  val id = ++token
+                  handler.postDelayed({ if (id == token) wantFrame = true }, 300)
+                  handler.postDelayed({
+                      if (id == token && wantFrame) {
+                          wantFrame = false
+                          show("Ekran görüntüsü alınamadı (oyun ekranı korumalı olabilir)")
+                      }
+                  }, 3000)
+              }
+
+              private fun handleFrame(full: Bitmap) {
+                  val top = (full.height * 0.55).toInt()
+                  val crop = Bitmap.createBitmap(full, 0, top, full.width, full.height - top)
+                  recognizer.process(InputImage.fromBitmap(crop, 0))
+                      .addOnSuccessListener { res ->
+                          val text = res.text.replace("\n", " ").trim()
+                          if (text.isEmpty()) show("Yazı bulunamadı") else translate(text)
+                      }
+                      .addOnFailureListener { show("Yazı okunamadı") }
+              }
+
+              private fun translate(text: String) {
+                  LanguageIdentification.getClient().identifyLanguage(text)
+                      .addOnSuccessListener { code ->
+                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
+                          if (src == null || src == TranslateLanguage.TURKISH) {
+                              show(text)
+                              return@addOnSuccessListener
+                          }
+                          val tr = translators.getOrPut(src) {
+                              Translation.getClient(
+                                  TranslatorOptions.Builder()
+                                      .setSourceLanguage(src)
+                                      .setTargetLanguage(TranslateLanguage.TURKISH)
+                                      .build())
+                          }
+                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                              .addOnSuccessListener {
+                                  tr.translate(text)
+                                      .addOnSuccessListener { out -> show(out) }
+                                      .addOnFailureListener { show("Çeviri hatası") }
+                              }
+                              .addOnFailureListener { show("Dil modeli indirilemedi, internet açık mı?") }
+                      }
+                      .addOnFailureListener { show("Dil algılanamadı") }
+              }
+
+              private fun show(msg: String) {
+                  button?.visibility = View.VISIBLE
+                  subtitle?.text = msg
+                  subtitle?.visibility = View.VISIBLE
+                  busy = false
+                  val my = ++shown
+                  handler.postDelayed({
+                      if (my == shown) subtitle?.visibility = View.GONE
+                  }, 12000)
+              }
+
+              override fun onDestroy() {
+                  try {
+                      button?.let { wm.removeView(it) }
+                      subtitle?.let { wm.removeView(it) }
+                      vd?.release()
+                      reader?.close()
+                      projection?.stop()
+                      for (t in translators.values) t.close()
+                      recognizer.close()
+                  } catch (e: Exception) {
+                  }
+                  super.onDestroy()
+              }
+          }
+          EOF
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Derle
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CeviriAltyazi-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
