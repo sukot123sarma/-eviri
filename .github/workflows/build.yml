@@ -53,8 +53,8 @@ jobs:
                   applicationId = "com.ceviri.altyazi"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "1.4"
+                  versionCode = 6
+                  versionName = "1.5"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -124,15 +124,20 @@ jobs:
               private var status: TextView? = null
               private var toggleBtn: Button? = null
 
+              private fun modeLabel(m: Int): String {
+                  return if (m == 1) "Konum: Altyazının ÜSTÜNE BİNER (titreyebilir)" else "Konum: Altyazının HEMEN ÜSTÜNDE (titremez)"
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
                   val layout = LinearLayout(this)
                   layout.orientation = LinearLayout.VERTICAL
                   layout.gravity = Gravity.CENTER
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç, mavi çerçeveyi oyunun altyazısının üstüne sürükle, köşeden boyutlandır, TAMAM'a bas.\n3) Çerçevedeki A- / A+ düğmeleri çeviri yazısının boyutunu değiştirir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç, mavi çerçeveyi oyunun altyazısının tam üstüne sürükle, köşeden boyutlandır, TAMAM'a bas.\n3) Çerçevedeki A- / A+ düğmeleri çeviri yazısının boyutunu değiştirir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -157,6 +162,14 @@ jobs:
                       }
                   }
 
+                  val modeBtn = Button(this)
+                  modeBtn.text = modeLabel(sp.getInt("mode", 0))
+                  modeBtn.setOnClickListener {
+                      val m = if (sp.getInt("mode", 0) == 1) 0 else 1
+                      sp.edit().putInt("mode", m).apply()
+                      modeBtn.text = modeLabel(m)
+                  }
+
                   val toggle = Button(this)
                   toggle.setOnClickListener {
                       if (!OverlayService.running) {
@@ -179,6 +192,7 @@ jobs:
                   layout.addView(st)
                   layout.addView(start)
                   layout.addView(edit)
+                  layout.addView(modeBtn)
                   layout.addView(toggle)
                   layout.addView(stop)
 
@@ -308,11 +322,12 @@ jobs:
               private var projection: MediaProjection? = null
               private var reader: ImageReader? = null
               private var vd: VirtualDisplay? = null
+              private var lastImg: android.media.Image? = null
               private var curW = 0
               private var curH = 0
               private var dpi = 320
-              private var wantFrame = false
               private var capToken = 0
+              private var busySince = 0L
               private var subtitle: TextView? = null
               private var subLp: WindowManager.LayoutParams? = null
               private var editView: FrameLayout? = null
@@ -332,11 +347,19 @@ jobs:
               private var lastSeenAt = 0L
               private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
 
+              private fun coverMode(): Boolean {
+                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("mode", 0) == 1
+              }
+
               private val loop = object : Runnable {
                   override fun run() {
                       if (!auto || editing) return
+                      if (busy && SystemClock.uptimeMillis() - busySince > 6000) {
+                          busy = false
+                          endPeek()
+                      }
                       if (!busy) startCapture()
-                      handler.postDelayed(this, 1000)
+                      handler.postDelayed(this, if (coverMode()) 1300L else 700L)
                   }
               }
 
@@ -449,7 +472,6 @@ jobs:
                   auto = !auto
                   autoOn = auto
                   handler.removeCallbacks(loop)
-                  wantFrame = false
                   capToken++
                   busy = false
                   lastText = ""
@@ -492,7 +514,6 @@ jobs:
                   if (editView != null) return
                   editing = true
                   handler.removeCallbacks(loop)
-                  wantFrame = false
                   capToken++
                   busy = false
                   lastText = ""
@@ -608,7 +629,7 @@ jobs:
                   editView = container
                   editLp = lp
                   editSample = sample
-                  Toast.makeText(this, "Mavi çerçeveyi altyazının üstüne getir, sonra TAMAM'a bas", Toast.LENGTH_LONG).show()
+                  Toast.makeText(this, "Mavi çerçeveyi altyazının tam üstüne getir, sonra TAMAM'a bas", Toast.LENGTH_LONG).show()
               }
 
               private fun finishEdit() {
@@ -646,50 +667,15 @@ jobs:
               }
 
               private fun makeReader(w: Int, h: Int): ImageReader {
-                  val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+                  val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
                   r.setOnImageAvailableListener({ rd ->
                       val img = try { rd.acquireLatestImage() } catch (e: Exception) { null }
                       if (img != null) {
-                          val wanted = wantFrame
-                          var crop: Bitmap? = null
-                          var offX = 0
-                          var offY = 0
-                          if (wanted) {
-                              wantFrame = false
-                              capToken++
-                              try {
-                                  val iw = img.width
-                                  val ih = img.height
-                                  val plane = img.planes[0]
-                                  val pad = plane.rowStride - plane.pixelStride * iw
-                                  val full = Bitmap.createBitmap(iw + pad / plane.pixelStride, ih, Bitmap.Config.ARGB_8888)
-                                  full.copyPixelsFromBuffer(plane.buffer)
-                                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                                  val fx = sp.getFloat("ax", 0.15f)
-                                  val fy = sp.getFloat("ay", 0.80f)
-                                  val fw = sp.getFloat("aw", 0.70f)
-                                  val fh = sp.getFloat("ah", 0.17f)
-                                  val cx0 = (iw * fx).toInt().coerceIn(0, iw - 60)
-                                  val cy0 = (ih * fy).toInt().coerceIn(0, ih - 60)
-                                  val cw = (iw * fw).toInt().coerceIn(60, iw - cx0)
-                                  val chh = (ih * fh).toInt().coerceIn(60, ih - cy0)
-                                  offX = cx0
-                                  offY = cy0
-                                  crop = Bitmap.createBitmap(full, cx0, cy0, cw, chh)
-                                  full.recycle()
-                              } catch (e: Exception) {
-                                  crop = null
-                              }
-                          }
-                          img.close()
-                          if (wanted) {
-                              endPeek()
-                              val ready = crop
-                              if (ready != null) {
-                                  handleFrame(ready, offX, offY)
-                              } else {
-                                  busy = false
-                              }
+                          val old = lastImg
+                          lastImg = img
+                          try {
+                              old?.close()
+                          } catch (e: Exception) {
                           }
                       }
                   }, handler)
@@ -708,6 +694,11 @@ jobs:
 
               private fun resetDisplay(w: Int, h: Int) {
                   val old = reader
+                  try {
+                      lastImg?.close()
+                  } catch (e: Exception) {
+                  }
+                  lastImg = null
                   val nr = makeReader(w, h)
                   vd?.resize(w, h, dpi)
                   vd?.setSurface(nr.surface)
@@ -743,24 +734,62 @@ jobs:
 
               private fun startCapture() {
                   busy = true
+                  busySince = SystemClock.uptimeMillis()
                   val s = screenSize()
                   if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
                   val my = ++capToken
-                  if (overlayShown) {
+                  if (coverMode() && overlayShown) {
                       peeking = true
                       subtitle?.visibility = View.INVISIBLE
-                      handler.postDelayed({ if (my == capToken) wantFrame = true }, 110)
+                      handler.postDelayed({ if (my == capToken) doGrab() }, 90)
                   } else {
-                      peeking = false
-                      wantFrame = true
+                      doGrab()
                   }
-                  handler.postDelayed({
-                      if (my == capToken && busy) {
-                          wantFrame = false
-                          endPeek()
-                          busy = false
+              }
+
+              private fun doGrab() {
+                  capToken++
+                  val img = lastImg
+                  var crop: Bitmap? = null
+                  var offX = 0
+                  var offY = 0
+                  if (img != null) {
+                      try {
+                          val iw = img.width
+                          val ih = img.height
+                          val plane = img.planes[0]
+                          val rs = plane.rowStride
+                          val ps = plane.pixelStride
+                          val pad = rs - ps * iw
+                          val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                          val fx = sp.getFloat("ax", 0.15f)
+                          val fy = sp.getFloat("ay", 0.80f)
+                          val fw = sp.getFloat("aw", 0.70f)
+                          val fh = sp.getFloat("ah", 0.17f)
+                          val cx0 = (iw * fx).toInt().coerceIn(0, iw - 60)
+                          val cy0 = (ih * fy).toInt().coerceIn(0, ih - 60)
+                          val cw = (iw * fw).toInt().coerceIn(60, iw - cx0)
+                          val chh = (ih * fh).toInt().coerceIn(60, ih - cy0)
+                          val buf = plane.buffer
+                          buf.rewind()
+                          buf.position(cy0 * rs)
+                          val part = Bitmap.createBitmap(iw + pad / ps, chh, Bitmap.Config.ARGB_8888)
+                          part.copyPixelsFromBuffer(buf)
+                          crop = Bitmap.createBitmap(part, cx0, 0, cw, chh)
+                          part.recycle()
+                          offX = cx0
+                          offY = cy0
+                      } catch (e: Exception) {
+                          crop = null
                       }
-                  }, 1500)
+                  }
+                  endPeek()
+                  val ready = crop
+                  if (ready != null) {
+                      handleFrame(ready, offX, offY)
+                  } else {
+                      busy = false
+                  }
               }
 
               private fun endPeek() {
@@ -784,10 +813,11 @@ jobs:
                               busy = false
                           } else {
                               val now = SystemClock.uptimeMillis()
+                              val hold = if (coverMode()) 3000L else 2000L
                               val sub = pickSubtitle(res, offX, offY)
                               if (sub == null) {
                                   if (overlayShown) {
-                                      if (now - lastSeenAt >= 3000) {
+                                      if (now - lastSeenAt >= hold) {
                                           hideOverlay()
                                           lastText = ""
                                       }
@@ -796,7 +826,7 @@ jobs:
                                   }
                                   busy = false
                               } else if (overlayShown && similar(sub.text, shownTr)) {
-                                  if (now - lastSeenAt >= 8000) {
+                                  if (now - lastSeenAt >= 10000) {
                                       hideOverlay()
                                       lastText = ""
                                   }
@@ -1003,6 +1033,8 @@ jobs:
                       busy = false
                       return
                   }
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  val cover = sp.getInt("mode", 0) == 1
                   val px = fontPx(currentFs())
                   val pad = (px * 0.5f).toInt().coerceAtLeast(12)
                   t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
@@ -1010,17 +1042,30 @@ jobs:
                   t.text = text
                   val maxW = (curW * 0.94f).toInt()
                   val minW = (curW * 0.30f).toInt()
-                  val w = (sub.rect.width() * 1.2f + pad * 4).toInt().coerceIn(minW, maxW)
+                  val w: Int
+                  val cx: Int
+                  val minH: Int
+                  var bottom: Int
+                  if (cover) {
+                      w = (sub.rect.width() * 1.2f + pad * 4).toInt().coerceIn(minW, maxW)
+                      cx = sub.rect.centerX()
+                      minH = sub.rect.height() + pad * 2
+                      bottom = sub.rect.bottom + pad
+                  } else {
+                      val bw = (curW * sp.getFloat("aw", 0.70f)).toInt()
+                      w = bw.coerceIn(minW, maxW)
+                      cx = (curW * sp.getFloat("ax", 0.15f)).toInt() + bw / 2
+                      minH = 0
+                      bottom = (curH * sp.getFloat("ay", 0.80f)).toInt() - 6
+                  }
                   t.measure(
                       View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                  val minH = sub.rect.height() + pad * 2
                   val h = Math.max(t.measuredHeight, minH)
-                  var bottom = sub.rect.bottom + pad
                   if (bottom > curH) bottom = curH
                   var top = bottom - h
                   if (top < 0) top = 0
-                  var x = sub.rect.centerX() - w / 2
+                  var x = cx - w / 2
                   if (x + w > curW) x = curW - w
                   if (x < 0) x = 0
                   lp.width = w
@@ -1045,6 +1090,7 @@ jobs:
                       handler.removeCallbacksAndMessages(null)
                       subtitle?.let { wm.removeView(it) }
                       editView?.let { wm.removeView(it) }
+                      lastImg?.close()
                       vd?.release()
                       reader?.close()
                       projection?.stop()
