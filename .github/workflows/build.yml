@@ -53,8 +53,8 @@ jobs:
                   applicationId = "com.ceviri.altyazi"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "1.2"
+                  versionCode = 4
+                  versionName = "1.3"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -114,6 +114,8 @@ jobs:
           import android.view.Gravity
           import android.widget.Button
           import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
           import android.widget.TextView
           import android.widget.Toast
 
@@ -163,13 +165,53 @@ jobs:
                       stop.postDelayed({ refreshUi() }, 400)
                   }
 
+                  val hint = TextView(this)
+                  hint.text = "\nOkunacak alan: Altyazı ekranın neresinde çıkıyorsa sadece orayı bırak, diğer yazılar çevrilmesin. Ayar anında geçerli olur."
+                  hint.textSize = 16f
+                  hint.gravity = Gravity.CENTER
+
                   layout.addView(info)
                   layout.addView(st)
                   layout.addView(start)
                   layout.addView(toggle)
                   layout.addView(stop)
-                  setContentView(layout)
+                  layout.addView(hint)
+                  addSlider(layout, "Okunan alanın üst sınırı", "top", 30, 90, 65)
+                  addSlider(layout, "Okunan alanın alt sınırı", "bot", 50, 100, 100)
+
+                  val scroll = ScrollView(this)
+                  scroll.addView(layout)
+                  setContentView(scroll)
                   refreshUi()
+              }
+
+              private fun addSlider(layout: LinearLayout, title: String, key: String, min: Int, max: Int, def: Int) {
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  val label = TextView(this)
+                  label.textSize = 16f
+                  label.setPadding(0, 24, 0, 0)
+                  val bar = SeekBar(this)
+                  bar.max = max - min
+                  val cur = sp.getInt(key, def).coerceIn(min, max)
+                  bar.progress = cur - min
+                  label.text = title + ": %" + cur
+                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                          val v = p + min
+                          label.text = title + ": %" + v
+                          sp.edit().putInt(key, v).apply()
+                      }
+
+                      override fun onStartTrackingTouch(s: SeekBar?) {
+                      }
+
+                      override fun onStopTrackingTouch(s: SeekBar?) {
+                      }
+                  })
+                  layout.addView(label)
+                  layout.addView(bar, LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT))
               }
 
               override fun onResume() {
@@ -252,6 +294,7 @@ jobs:
           import android.os.Handler
           import android.os.IBinder
           import android.os.Looper
+          import android.os.SystemClock
           import android.util.DisplayMetrics
           import android.util.TypedValue
           import android.view.Gravity
@@ -301,7 +344,10 @@ jobs:
               private var overlayShown = false
               private var peeking = false
               private var lastText = ""
-              private var emptyCount = 0
+              private var shownTr = ""
+              private var lastSeenAt = 0L
+              private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
+              private val promptRegex = Regex("^(press|tap|mash|swipe)\\b")
 
               private val loop = object : Runnable {
                   override fun run() {
@@ -407,7 +453,6 @@ jobs:
                   capToken++
                   busy = false
                   lastText = ""
-                  emptyCount = 0
                   if (auto) {
                       handler.post(loop)
                   } else {
@@ -442,8 +487,13 @@ jobs:
                                   val pad = plane.rowStride - plane.pixelStride * iw
                                   val full = Bitmap.createBitmap(iw + pad / plane.pixelStride, ih, Bitmap.Config.ARGB_8888)
                                   full.copyPixelsFromBuffer(plane.buffer)
-                                  offY = (ih * 0.58).toInt()
-                                  crop = Bitmap.createBitmap(full, 0, offY, iw, ih - offY)
+                                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                                  val tp = sp.getInt("top", 65).coerceIn(30, 90)
+                                  var bp = sp.getInt("bot", 100).coerceIn(50, 100)
+                                  if (bp < tp + 5) bp = Math.min(100, tp + 5)
+                                  offY = ih * tp / 100
+                                  val hh = ih * bp / 100 - offY
+                                  crop = Bitmap.createBitmap(full, 0, offY, iw, hh)
                                   full.recycle()
                               } catch (e: Exception) {
                                   crop = null
@@ -517,7 +567,7 @@ jobs:
                   if (overlayShown) {
                       peeking = true
                       subtitle?.visibility = View.INVISIBLE
-                      handler.postDelayed({ if (my == capToken) wantFrame = true }, 70)
+                      handler.postDelayed({ if (my == capToken) wantFrame = true }, 110)
                   } else {
                       peeking = false
                       wantFrame = true
@@ -541,6 +591,7 @@ jobs:
               private fun hideOverlay() {
                   overlayShown = false
                   peeking = false
+                  shownTr = ""
                   subtitle?.visibility = View.GONE
               }
 
@@ -550,21 +601,29 @@ jobs:
                           if (!auto) {
                               busy = false
                           } else {
+                              val now = SystemClock.uptimeMillis()
                               val sub = pickSubtitle(res, offY)
                               if (sub == null) {
-                                  emptyCount++
-                                  if (emptyCount >= 2 || !overlayShown) {
+                                  if (overlayShown) {
+                                      if (now - lastSeenAt >= 3000) {
+                                          hideOverlay()
+                                          lastText = ""
+                                      }
+                                  } else {
+                                      lastText = ""
+                                  }
+                                  busy = false
+                              } else if (overlayShown && similar(sub.text, shownTr)) {
+                                  if (now - lastSeenAt >= 8000) {
                                       hideOverlay()
                                       lastText = ""
                                   }
                                   busy = false
+                              } else if (similar(sub.text, lastText)) {
+                                  lastSeenAt = now
+                                  busy = false
                               } else {
-                                  emptyCount = 0
-                                  if (similar(sub.text, lastText)) {
-                                      busy = false
-                                  } else {
-                                      translateAndShow(sub)
-                                  }
+                                  translateAndShow(sub)
                               }
                           }
                       }
@@ -576,8 +635,6 @@ jobs:
                   for (b in res.textBlocks) {
                       for (l in b.lines) {
                           val r = l.boundingBox ?: continue
-                          val cx = r.centerX()
-                          if (cx < curW * 0.12f || cx > curW * 0.88f) continue
                           if (l.text.trim().length < 2) continue
                           lines.add(l)
                       }
@@ -606,18 +663,20 @@ jobs:
                       }
                   }
                   if (cur.isNotEmpty()) clusters.add(cur)
-                  var best: ArrayList<Text.Line>? = null
+                  var bestSub: Sub? = null
                   var bestLen = 0
                   for (c in clusters) {
-                      var n = 0
-                      for (l in c) n += l.text.length
-                      if (n > bestLen) {
-                          bestLen = n
-                          best = c
+                      val s = buildSub(c, offY)
+                      if (s != null && s.text.length > bestLen) {
+                          bestLen = s.text.length
+                          bestSub = s
                       }
                   }
-                  val chosen = best ?: return null
-                  if (bestLen < 4) return null
+                  return bestSub
+              }
+
+              private fun buildSub(chosen: ArrayList<Text.Line>, offY: Int): Sub? {
+                  if (chosen.size > 4) return null
                   val sb = StringBuilder()
                   var sumH = 0
                   val rect = Rect(chosen[0].boundingBox!!)
@@ -636,9 +695,36 @@ jobs:
                       }
                   }
                   rect.offset(0, offY)
+                  val cx = rect.centerX()
+                  if (cx < curW * 0.30f || cx > curW * 0.70f) return null
+                  val lineH = sumH / chosen.size
+                  if (lineH < curH * 0.012f) return null
                   val text = cleanText(sb.toString())
-                  if (text.length < 4) return null
-                  return Sub(text, rect, sumH / chosen.size)
+                  if (!looksLikeSubtitle(text)) return null
+                  return Sub(text, rect, lineH)
+              }
+
+              private fun looksLikeSubtitle(t: String): Boolean {
+                  val ws = t.split(' ').filter { it.isNotEmpty() }
+                  if (ws.size < 3) return false
+                  var letters = 0
+                  var upper = 0
+                  var nonSpace = 0
+                  for (ch in t) {
+                      if (ch.isWhitespace()) continue
+                      nonSpace++
+                      if (ch.isLetter()) {
+                          letters++
+                          if (ch.isUpperCase()) upper++
+                      }
+                  }
+                  if (nonSpace == 0 || letters == 0) return false
+                  if (letters.toFloat() / nonSpace < 0.75f) return false
+                  if (upper.toFloat() / letters > 0.9f && ws.size < 7) return false
+                  val low = t.lowercase()
+                  if (buttonRegex.containsMatchIn(low)) return false
+                  if (ws.size <= 9 && promptRegex.containsMatchIn(low)) return false
+                  return true
               }
 
               private fun cleanText(s: String): String {
@@ -659,7 +745,7 @@ jobs:
                   if (wa.isEmpty() || wb.isEmpty()) return a == b
                   var inter = 0
                   for (w in wa) if (w in wb) inter++
-                  return inter.toFloat() / Math.max(wa.size, wb.size) >= 0.7f
+                  return inter.toFloat() / Math.max(wa.size, wb.size) >= 0.65f
               }
 
               private fun googleTranslate(text: String): String? {
@@ -702,8 +788,7 @@ jobs:
                           } else if (out == null) {
                               offlineTranslate(sub)
                           } else if (out.isEmpty()) {
-                              lastText = sub.text
-                              hideOverlay()
+                              if (!overlayShown) lastText = sub.text
                               busy = false
                           } else {
                               if (cache.size > 200) cache.clear()
@@ -719,8 +804,7 @@ jobs:
                       .addOnSuccessListener { code ->
                           val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
                           if (src == null || src == TranslateLanguage.TURKISH) {
-                              lastText = sub.text
-                              hideOverlay()
+                              if (!overlayShown) lastText = sub.text
                               busy = false
                               return@addOnSuccessListener
                           }
@@ -778,7 +862,8 @@ jobs:
                   overlayShown = true
                   peeking = false
                   lastText = sub.text
-                  emptyCount = 0
+                  shownTr = text
+                  lastSeenAt = SystemClock.uptimeMillis()
                   busy = false
               }
 
