@@ -1,8 +1,8 @@
 name: Build APK
 env:
-  APP_NAME: "Altyazı Çevirmen"
+  APP_NAME: "Altyazı Avcısı"
   APP_ID: "com.altyazi.cevirmen"
-  APK_NAME: "AltyaziCevirmen"
+  APK_NAME: "AltyaziAvcisi"
 on:
   push:
   workflow_dispatch:
@@ -57,8 +57,8 @@ jobs:
                   applicationId = "__APP_ID__"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 7
-                  versionName = "1.6"
+                  versionCode = 9
+                  versionName = "1.8"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -129,7 +129,7 @@ jobs:
               private var toggleBtn: Button? = null
 
               private fun modeLabel(m: Int): String {
-                  return if (m == 1) "Konum: Altyazının ÜSTÜNE BİNER (titreyebilir)" else "Konum: Altyazının HEMEN ÜSTÜNDE (titremez)"
+                  return if (m == 1) "Çeviri konumu: altyazının ÜSTÜNE BİNER (titreyebilir)" else "Çeviri konumu: SABİT, yeşil çerçevede (titremez)"
               }
 
               override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,7 +141,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç, mavi çerçeveyi oyunun altyazısının tam üstüne sürükle, köşeden boyutlandır, TAMAM'a bas.\n3) Çerçevedeki A- / A+ düğmeleri çeviri yazısının boyutunu değiştirir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç.\n3) MAVİ çerçeveyi oyunun altyazısının tam üstüne getir (okunacak alan).\n4) YEŞİL çerçeveyi çevirinin çıkmasını istediğin yere getir. İkisini de sürükleyip köşeden boyutlandır.\n5) A- / A+ ile yazı boyutunu ayarla, TAMAM'a bas.\n6) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -270,6 +270,7 @@ jobs:
           import android.app.Service
           import android.content.Context
           import android.content.Intent
+          import android.content.SharedPreferences
           import android.content.pm.ServiceInfo
           import android.graphics.Bitmap
           import android.graphics.Color
@@ -336,7 +337,9 @@ jobs:
               private var subLp: WindowManager.LayoutParams? = null
               private var editView: FrameLayout? = null
               private var editLp: WindowManager.LayoutParams? = null
-              private var editSample: TextView? = null
+              private var editView2: FrameLayout? = null
+              private var editLp2: WindowManager.LayoutParams? = null
+              private val samples = ArrayList<TextView>()
               private var editing = false
               private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
               private val translators = HashMap<String, Translator>()
@@ -353,6 +356,17 @@ jobs:
 
               private fun coverMode(): Boolean {
                   return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("mode", 0) == 1
+              }
+
+              private fun trBox(sp: SharedPreferences): FloatArray {
+                  val ax = sp.getFloat("ax", 0.15f)
+                  val ay = sp.getFloat("ay", 0.80f)
+                  val aw = sp.getFloat("aw", 0.70f)
+                  return floatArrayOf(
+                      sp.getFloat("tx", ax),
+                      sp.getFloat("ty", Math.max(0.02f, ay - 0.13f)),
+                      sp.getFloat("tw", aw),
+                      sp.getFloat("th", 0.10f))
               }
 
               private val loop = object : Runnable {
@@ -498,7 +512,7 @@ jobs:
               private fun changeFont(d: Float) {
                   val fs = (currentFs() + d).coerceIn(0.6f, 2.5f)
                   getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putFloat("fs", fs).apply()
-                  editSample?.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(fs))
+                  for (s in samples) s.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(fs))
               }
 
               private fun smallBtn(label: String, action: () -> Unit): Button {
@@ -514,23 +528,7 @@ jobs:
                   return b
               }
 
-              private fun startEdit() {
-                  if (editView != null) return
-                  editing = true
-                  handler.removeCallbacks(loop)
-                  capToken++
-                  busy = false
-                  lastText = ""
-                  hideOverlay()
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val s = screenSize()
-                  curW = s[0]
-                  curH = s[1]
-                  val w = (curW * sp.getFloat("aw", 0.70f)).toInt().coerceIn(520, curW)
-                  val h = (curH * sp.getFloat("ah", 0.17f)).toInt().coerceIn(300, curH)
-                  val x = (curW * sp.getFloat("ax", 0.15f)).toInt().coerceIn(0, Math.max(0, curW - w))
-                  val y = (curH * sp.getFloat("ay", 0.80f)).toInt().coerceIn(0, Math.max(0, curH - h))
-
+              private fun editParams(w: Int, h: Int, x: Int, y: Int): WindowManager.LayoutParams {
                   val lp = WindowManager.LayoutParams(
                       w, h,
                       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -541,11 +539,14 @@ jobs:
                   lp.gravity = Gravity.TOP or Gravity.START
                   lp.x = x
                   lp.y = y
+                  return lp
+              }
 
+              private fun buildFrame(lp: WindowManager.LayoutParams, color: Int, hintText: String, minW: Int, minH: Int): FrameLayout {
                   val container = FrameLayout(this)
                   val bg = GradientDrawable()
-                  bg.setColor(Color.argb(70, 30, 144, 255))
-                  bg.setStroke(6, Color.rgb(30, 144, 255))
+                  bg.setColor(Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)))
+                  bg.setStroke(6, color)
                   bg.cornerRadius = 12f
                   container.background = bg
 
@@ -558,9 +559,10 @@ jobs:
                   container.addView(sample, FrameLayout.LayoutParams(
                       FrameLayout.LayoutParams.MATCH_PARENT,
                       FrameLayout.LayoutParams.MATCH_PARENT))
+                  samples.add(sample)
 
                   val hint = TextView(this)
-                  hint.text = "Taşımak için sürükle, sağ alttaki mavi kareden boyutlandır"
+                  hint.text = hintText
                   hint.setTextColor(Color.WHITE)
                   hint.textSize = 12f
                   hint.setShadowLayer(4f, 0f, 0f, Color.BLACK)
@@ -581,7 +583,7 @@ jobs:
 
                   val handle = View(this)
                   val hbg = GradientDrawable()
-                  hbg.setColor(Color.rgb(30, 144, 255))
+                  hbg.setColor(color)
                   hbg.setStroke(4, Color.WHITE)
                   hbg.cornerRadius = 12f
                   handle.background = hbg
@@ -621,40 +623,90 @@ jobs:
                               rh = lp.height
                           }
                           MotionEvent.ACTION_MOVE -> {
-                              lp.width = (rw + (e.rawX - rx).toInt()).coerceIn(520, Math.max(520, curW - lp.x))
-                              lp.height = (rh + (e.rawY - ry).toInt()).coerceIn(300, Math.max(300, curH - lp.y))
+                              lp.width = (rw + (e.rawX - rx).toInt()).coerceIn(minW, Math.max(minW, curW - lp.x))
+                              lp.height = (rh + (e.rawY - ry).toInt()).coerceIn(minH, Math.max(minH, curH - lp.y))
                               wm.updateViewLayout(container, lp)
                           }
                       }
                       true
                   }
+                  return container
+              }
 
-                  wm.addView(container, lp)
-                  editView = container
-                  editLp = lp
-                  editSample = sample
-                  Toast.makeText(this, "Mavi çerçeveyi altyazının tam üstüne getir, sonra TAMAM'a bas", Toast.LENGTH_LONG).show()
+              private fun startEdit() {
+                  if (editView != null) return
+                  editing = true
+                  handler.removeCallbacks(loop)
+                  capToken++
+                  busy = false
+                  lastText = ""
+                  hideOverlay()
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  val s = screenSize()
+                  curW = s[0]
+                  curH = s[1]
+                  samples.clear()
+
+                  val w = (curW * sp.getFloat("aw", 0.70f)).toInt().coerceIn(520, curW)
+                  val h = (curH * sp.getFloat("ah", 0.17f)).toInt().coerceIn(300, curH)
+                  val x = (curW * sp.getFloat("ax", 0.15f)).toInt().coerceIn(0, Math.max(0, curW - w))
+                  val y = (curH * sp.getFloat("ay", 0.80f)).toInt().coerceIn(0, Math.max(0, curH - h))
+                  val lpB = editParams(w, h, x, y)
+                  val blue = buildFrame(lpB, Color.rgb(30, 144, 255),
+                      "MAVİ: Oyunun altyazısını bu çerçevenin içine al", 520, 300)
+
+                  val box = trBox(sp)
+                  val gw = (curW * box[2]).toInt().coerceIn(400, curW)
+                  val gh = (curH * box[3]).toInt().coerceIn(220, curH)
+                  val gx = (curW * box[0]).toInt().coerceIn(0, Math.max(0, curW - gw))
+                  val gy = (curH * box[1]).toInt().coerceIn(0, Math.max(0, curH - gh))
+                  val lpG = editParams(gw, gh, gx, gy)
+                  val green = buildFrame(lpG, Color.rgb(46, 204, 113),
+                      "YEŞİL: Çeviri yazısı burada çıkar", 400, 220)
+
+                  wm.addView(blue, lpB)
+                  wm.addView(green, lpG)
+                  editView = blue
+                  editLp = lpB
+                  editView2 = green
+                  editLp2 = lpG
+                  Toast.makeText(this, "Mavi: okunacak altyazı. Yeşil: çevirinin çıkacağı yer. Mavi ile yeşil üst üste gelmesin. Bitince TAMAM'a bas", Toast.LENGTH_LONG).show()
               }
 
               private fun finishEdit() {
                   val v = editView ?: return
-                  val lp = editLp
+                  val lb = editLp
+                  val lg = editLp2
                   val s = screenSize()
-                  if (lp != null && s[0] > 0 && s[1] > 0) {
-                      getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                          .putFloat("ax", lp.x.toFloat() / s[0])
-                          .putFloat("ay", lp.y.toFloat() / s[1])
-                          .putFloat("aw", lp.width.toFloat() / s[0])
-                          .putFloat("ah", lp.height.toFloat() / s[1])
-                          .apply()
+                  if (s[0] > 0 && s[1] > 0) {
+                      val ed = getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                      if (lb != null) {
+                          ed.putFloat("ax", lb.x.toFloat() / s[0])
+                          ed.putFloat("ay", lb.y.toFloat() / s[1])
+                          ed.putFloat("aw", lb.width.toFloat() / s[0])
+                          ed.putFloat("ah", lb.height.toFloat() / s[1])
+                      }
+                      if (lg != null) {
+                          ed.putFloat("tx", lg.x.toFloat() / s[0])
+                          ed.putFloat("ty", lg.y.toFloat() / s[1])
+                          ed.putFloat("tw", lg.width.toFloat() / s[0])
+                          ed.putFloat("th", lg.height.toFloat() / s[1])
+                      }
+                      ed.apply()
                   }
                   try {
                       wm.removeView(v)
                   } catch (e: Exception) {
                   }
+                  try {
+                      editView2?.let { wm.removeView(it) }
+                  } catch (e: Exception) {
+                  }
                   editView = null
                   editLp = null
-                  editSample = null
+                  editView2 = null
+                  editLp2 = null
+                  samples.clear()
                   editing = false
                   lastText = ""
                   busy = false
@@ -773,7 +825,8 @@ jobs:
                           val cx0 = (iw * fx).toInt().coerceIn(0, iw - 60)
                           val cy0 = (ih * fy).toInt().coerceIn(0, ih - 60)
                           val cw = (iw * fw).toInt().coerceIn(60, iw - cx0)
-                          val chh = (ih * fh).toInt().coerceIn(60, ih - cy0)
+                          var chh = (ih * fh).toInt().coerceIn(60, ih - cy0)
+                          if (pad > 0 && cy0 + chh >= ih) chh -= 1
                           val buf = plane.buffer
                           buf.rewind()
                           buf.position(cy0 * rs)
@@ -1045,29 +1098,36 @@ jobs:
                   t.setPadding(pad * 2, pad, pad * 2, pad)
                   t.text = text
                   val maxW = (curW * 0.94f).toInt()
-                  val minW = (curW * 0.30f).toInt()
                   val w: Int
                   val cx: Int
                   val minH: Int
-                  var bottom: Int
+                  var centerY = 0
                   if (cover) {
+                      val minW = (curW * 0.30f).toInt()
                       w = (sub.rect.width() * 1.2f + pad * 4).toInt().coerceIn(minW, maxW)
                       cx = sub.rect.centerX()
                       minH = sub.rect.height() + pad * 2
-                      bottom = sub.rect.bottom + pad
                   } else {
-                      val bw = (curW * sp.getFloat("aw", 0.70f)).toInt()
-                      w = bw.coerceIn(minW, maxW)
-                      cx = (curW * sp.getFloat("ax", 0.15f)).toInt() + bw / 2
+                      val box = trBox(sp)
+                      val bw = (curW * box[2]).toInt()
+                      w = bw.coerceIn(300, maxW)
+                      cx = (curW * box[0]).toInt() + bw / 2
+                      centerY = (curH * box[1]).toInt() + (curH * box[3]).toInt() / 2
                       minH = 0
-                      bottom = (curH * sp.getFloat("ay", 0.80f)).toInt() - 6
                   }
                   t.measure(
                       View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                   val h = Math.max(t.measuredHeight, minH)
-                  if (bottom > curH) bottom = curH
-                  var top = bottom - h
+                  var top: Int
+                  if (cover) {
+                      var bottom = sub.rect.bottom + pad
+                      if (bottom > curH) bottom = curH
+                      top = bottom - h
+                  } else {
+                      top = centerY - h / 2
+                  }
+                  if (top > curH - h) top = curH - h
                   if (top < 0) top = 0
                   var x = cx - w / 2
                   if (x + w > curW) x = curW - w
@@ -1094,6 +1154,7 @@ jobs:
                       handler.removeCallbacksAndMessages(null)
                       subtitle?.let { wm.removeView(it) }
                       editView?.let { wm.removeView(it) }
+                      editView2?.let { wm.removeView(it) }
                       lastImg?.close()
                       vd?.release()
                       reader?.close()
