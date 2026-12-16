@@ -1,4 +1,8 @@
 name: Build APK
+env:
+  APP_NAME: "Altyazı Çevirmen"
+  APP_ID: "com.altyazi.cevirmen"
+  APK_NAME: "AltyaziCevirmen"
 on:
   push:
   workflow_dispatch:
@@ -50,11 +54,11 @@ jobs:
               namespace = "com.ceviri.altyazi"
               compileSdk = 34
               defaultConfig {
-                  applicationId = "com.ceviri.altyazi"
+                  applicationId = "__APP_ID__"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 6
-                  versionName = "1.5"
+                  versionCode = 7
+                  versionName = "1.6"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -79,7 +83,7 @@ jobs:
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <uses-permission android:name="android.permission.INTERNET"/>
               <application
-                  android:label="Çeviri Altyazı"
+                  android:label="__APP_NAME__"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
                   <activity
                       android:name=".MainActivity"
@@ -137,7 +141,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "Çeviri Altyazı\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç, mavi çerçeveyi oyunun altyazısının tam üstüne sürükle, köşeden boyutlandır, TAMAM'a bas.\n3) Çerçevedeki A- / A+ düğmeleri çeviri yazısının boyutunu değiştirir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç, mavi çerçeveyi oyunun altyazısının tam üstüne sürükle, köşeden boyutlandır, TAMAM'a bas.\n3) Çerçevedeki A- / A+ düğmeleri çeviri yazısının boyutunu değiştirir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -440,7 +444,7 @@ jobs:
                       "Durdur",
                       stopIntent).build()
                   return Notification.Builder(this, "ceviri")
-                      .setContentTitle("Çeviri Altyazı")
+                      .setContentTitle("__APP_NAME__")
                       .setContentText(if (auto) "Çeviri AÇIK" else "Çeviri KAPALI")
                       .setSmallIcon(android.R.drawable.ic_menu_search)
                       .setOngoing(true)
@@ -1103,12 +1107,18 @@ jobs:
               }
           }
           EOF
+      - name: Adi uygula
+        run: |
+          sed -i "s/__APP_ID__/${APP_ID}/g" app/build.gradle.kts
+          sed -i "s/__APP_NAME__/${APP_NAME}/g" app/src/main/AndroidManifest.xml app/src/main/java/com/ceviri/altyazi/MainActivity.kt app/src/main/java/com/ceviri/altyazi/OverlayService.kt
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
       - name: Derle
         run: gradle assembleDebug --no-daemon
+      - name: APK adini degistir
+        run: mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/${APK_NAME}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: CeviriAltyazi-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ env.APK_NAME }}
+          path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
