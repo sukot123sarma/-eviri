@@ -57,8 +57,8 @@ jobs:
                   applicationId = "__APP_ID__"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 10
-                  versionName = "1.9"
+                  versionCode = 11
+                  versionName = "2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -129,7 +129,7 @@ jobs:
               private var toggleBtn: Button? = null
 
               private fun modeLabel(m: Int): String {
-                  return if (m == 1) "Çeviri konumu: altyazının ÜSTÜNE BİNER (titreyebilir)" else "Çeviri konumu: SABİT, yeşil çerçevede (titremez)"
+                  return if (m == 1) "Çeviri konumu: OTOMATİK (altyazıya uyum sağlar, üstüne biner)" else "Çeviri konumu: SABİT (mavi ve yeşil çerçeveyle)"
               }
 
               private fun dbgLabel(d: Int): String {
@@ -145,7 +145,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver.\n2) Altyazı Alanını Ayarla'ya bas, oyuna geç.\n3) MAVİ çerçeveyi oyunun altyazısının tam üstüne getir (okunacak alan).\n4) YEŞİL çerçeveyi çevirinin çıkmasını istediğin yere getir. İkisini de sürükleyip köşeden boyutlandır.\n5) A- / A+ ile yazı boyutunu ayarla, TAMAM'a bas.\n6) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda çerçeve ayarlamana gerek yok, altyazıyı kendisi bulur. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan.\n3) SABİT modda: Altyazı Alanını Ayarla'ya bas, MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -171,10 +171,10 @@ jobs:
                   }
 
                   val modeBtn = Button(this)
-                  modeBtn.text = modeLabel(sp.getInt("mode", 0))
+                  modeBtn.text = modeLabel(sp.getInt("m2", 1))
                   modeBtn.setOnClickListener {
-                      val m = if (sp.getInt("mode", 0) == 1) 0 else 1
-                      sp.edit().putInt("mode", m).apply()
+                      val m = if (sp.getInt("m2", 1) == 1) 0 else 1
+                      sp.edit().putInt("m2", m).apply()
                       modeBtn.text = modeLabel(m)
                   }
 
@@ -368,8 +368,8 @@ jobs:
               private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
               private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "he", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i")
 
-              private fun coverMode(): Boolean {
-                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("mode", 0) == 1
+              private fun autoMode(): Boolean {
+                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("m2", 1) == 1
               }
 
               private fun trBox(sp: SharedPreferences): FloatArray {
@@ -383,6 +383,30 @@ jobs:
                       sp.getFloat("th", 0.10f))
               }
 
+              private fun scanRect(iw: Int, ih: Int): IntArray {
+                  if (autoMode()) {
+                      val x0 = (iw * 0.05f).toInt()
+                      val y0 = (ih * 0.55f).toInt()
+                      return intArrayOf(x0, y0, iw - 2 * x0, (ih * 0.43f).toInt())
+                  }
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  val mg = 16
+                  val x0 = (iw * sp.getFloat("ax", 0.15f)).toInt() - mg
+                  val y0 = (ih * sp.getFloat("ay", 0.80f)).toInt() - mg
+                  val w = (iw * sp.getFloat("aw", 0.70f)).toInt() + 2 * mg
+                  val h = (ih * sp.getFloat("ah", 0.17f)).toInt() + 2 * mg
+                  return intArrayOf(x0, y0, w, h)
+              }
+
+              private fun stripOverScan(): Boolean {
+                  val lp = subLp ?: return false
+                  if (!overlayShown) return false
+                  val r = scanRect(curW, curH)
+                  val a = Rect(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)
+                  val b = Rect(r[0], r[1], r[0] + r[2], r[1] + r[3])
+                  return Rect.intersects(a, b)
+              }
+
               private val loop = object : Runnable {
                   override fun run() {
                       if (!auto || editing) return
@@ -391,7 +415,7 @@ jobs:
                           endPeek()
                       }
                       if (!busy) startCapture()
-                      handler.postDelayed(this, if (coverMode()) 1300L else 700L)
+                      handler.postDelayed(this, if (stripOverScan()) 1000L else 650L)
                   }
               }
 
@@ -661,6 +685,19 @@ jobs:
                   curH = s[1]
                   samples.clear()
 
+                  if (autoMode()) {
+                      val pw = 560
+                      val ph = 300
+                      val lpA = editParams(pw, ph, (curW - pw) / 2, (curH * 0.5f).toInt())
+                      val panel = buildFrame(lpA, Color.rgb(255, 165, 0),
+                          "OTOMATİK MOD: çerçeve gerekmez. A-/A+ ile yazı boyutunu ayarla", 520, 300)
+                      wm.addView(panel, lpA)
+                      editView = panel
+                      editLp = lpA
+                      Toast.makeText(this, "Otomatik modda çerçeve gerekmez. Yazı boyutu için A- / A+, bitince TAMAM", Toast.LENGTH_LONG).show()
+                      return
+                  }
+
                   val w = (curW * sp.getFloat("aw", 0.70f)).toInt().coerceIn(520, curW)
                   val h = (curH * sp.getFloat("ah", 0.17f)).toInt().coerceIn(300, curH)
                   val x = (curW * sp.getFloat("ax", 0.15f)).toInt().coerceIn(0, Math.max(0, curW - w))
@@ -684,15 +721,16 @@ jobs:
                   editLp = lpB
                   editView2 = green
                   editLp2 = lpG
-                  Toast.makeText(this, "Mavi: okunacak altyazı. Yeşil: çevirinin çıkacağı yer. Mavi ile yeşil üst üste gelmesin. Bitince TAMAM'a bas", Toast.LENGTH_LONG).show()
+                  Toast.makeText(this, "Mavi: okunacak altyazı. Yeşil: çevirinin çıkacağı yer. Bitince TAMAM'a bas", Toast.LENGTH_LONG).show()
               }
 
               private fun finishEdit() {
                   val v = editView ?: return
                   val lb = editLp
                   val lg = editLp2
+                  val manual = editView2 != null
                   val s = screenSize()
-                  if (s[0] > 0 && s[1] > 0) {
+                  if (manual && s[0] > 0 && s[1] > 0) {
                       val ed = getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
                       if (lb != null) {
                           ed.putFloat("ax", lb.x.toFloat() / s[0])
@@ -808,10 +846,10 @@ jobs:
                   val s = screenSize()
                   if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
                   val my = ++capToken
-                  if (coverMode() && overlayShown) {
+                  if (stripOverScan()) {
                       peeking = true
                       subtitle?.visibility = View.INVISIBLE
-                      handler.postDelayed({ if (my == capToken) doGrab() }, 90)
+                      handler.postDelayed({ if (my == capToken) doGrab() }, 60)
                   } else {
                       doGrab()
                   }
@@ -831,16 +869,11 @@ jobs:
                           val rs = plane.rowStride
                           val ps = plane.pixelStride
                           val pad = rs - ps * iw
-                          val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                          val fx = sp.getFloat("ax", 0.15f)
-                          val fy = sp.getFloat("ay", 0.80f)
-                          val fw = sp.getFloat("aw", 0.70f)
-                          val fh = sp.getFloat("ah", 0.17f)
-                          val mg = 16
-                          val cx0 = ((iw * fx).toInt() - mg).coerceIn(0, iw - 60)
-                          val cy0 = ((ih * fy).toInt() - mg).coerceIn(0, ih - 60)
-                          val cw = ((iw * fw).toInt() + 2 * mg).coerceIn(60, iw - cx0)
-                          var chh = ((ih * fh).toInt() + 2 * mg).coerceIn(60, ih - cy0)
+                          val sr = scanRect(iw, ih)
+                          val cx0 = sr[0].coerceIn(0, iw - 60)
+                          val cy0 = sr[1].coerceIn(0, ih - 60)
+                          val cw = sr[2].coerceIn(60, iw - cx0)
+                          var chh = sr[3].coerceIn(60, ih - cy0)
                           if (pad > 0 && cy0 + chh >= ih) chh -= 1
                           val buf = plane.buffer
                           buf.rewind()
@@ -885,11 +918,10 @@ jobs:
                               busy = false
                           } else {
                               val now = SystemClock.uptimeMillis()
-                              val hold = if (coverMode()) 3000L else 2000L
                               val sub = pickSubtitle(res, offX, offY)
                               if (sub == null) {
                                   if (overlayShown) {
-                                      if (now - lastSeenAt >= hold) {
+                                      if (now - lastSeenAt >= 1800L) {
                                           hideOverlay()
                                           lastText = ""
                                       }
@@ -898,7 +930,7 @@ jobs:
                                   }
                                   busy = false
                               } else if (overlayShown && similar(sub.text, shownTr)) {
-                                  if (now - lastSeenAt >= 10000) {
+                                  if (now - lastSeenAt >= 10000L) {
                                       hideOverlay()
                                       lastText = ""
                                   }
@@ -914,9 +946,22 @@ jobs:
                       .addOnFailureListener { busy = false }
               }
 
+              private fun isOurs(text: String): Boolean {
+                  if (shownTr.isEmpty()) return false
+                  val ws = norm(text).split(' ').filter { it.length > 1 }
+                  if (ws.isEmpty()) return false
+                  val tw = norm(shownTr).split(' ').toSet()
+                  var hit = 0
+                  for (w in ws) {
+                      if (w in tw) hit++
+                  }
+                  return hit.toFloat() / ws.size >= 0.7f
+              }
+
               private fun pickSubtitle(res: Text, offX: Int, offY: Int): Sub? {
                   val ov = subLp
-                  val ovRect: Rect? = if (overlayShown && ov != null && !coverMode()) Rect(ov.x, ov.y, ov.x + ov.width, ov.y + ov.height) else null
+                  val ovRect: Rect? = if (overlayShown && ov != null) Rect(ov.x, ov.y, ov.x + ov.width, ov.y + ov.height) else null
+                  val strict = autoMode()
                   val lines = ArrayList<Text.Line>()
                   for (b in res.textBlocks) {
                       for (l in b.lines) {
@@ -924,7 +969,7 @@ jobs:
                           if (ovRect != null) {
                               val rr = Rect(r)
                               rr.offset(offX, offY)
-                              if (Rect.intersects(rr, ovRect)) continue
+                              if (Rect.intersects(rr, ovRect) && isOurs(l.text)) continue
                           }
                           if (l.text.trim().length < 2) continue
                           lines.add(l)
@@ -957,7 +1002,7 @@ jobs:
                   var bestSub: Sub? = null
                   var bestLen = 0
                   for (c in clusters) {
-                      val s = buildSub(c, offX, offY)
+                      val s = buildSub(c, offX, offY, strict)
                       if (s != null && s.text.length > bestLen) {
                           bestLen = s.text.length
                           bestSub = s
@@ -966,7 +1011,7 @@ jobs:
                   return bestSub
               }
 
-              private fun buildSub(chosen: ArrayList<Text.Line>, offX: Int, offY: Int): Sub? {
+              private fun buildSub(chosen: ArrayList<Text.Line>, offX: Int, offY: Int, strict: Boolean): Sub? {
                   if (chosen.size > 5) return null
                   val sb = StringBuilder()
                   var sumH = 0
@@ -986,23 +1031,38 @@ jobs:
                       }
                   }
                   rect.offset(offX, offY)
+                  val lineH = sumH / chosen.size
+                  if (strict) {
+                      val cx = rect.centerX()
+                      if (cx < curW * 0.28f || cx > curW * 0.72f) return null
+                      if (lineH < curH * 0.015f) return null
+                  }
                   val text = cleanText(sb.toString())
-                  if (!looksLikeSubtitle(text)) return null
-                  return Sub(text, rect, sumH / chosen.size)
+                  if (!looksLikeSubtitle(text, strict)) return null
+                  return Sub(text, rect, lineH)
               }
 
-              private fun looksLikeSubtitle(t: String): Boolean {
+              private fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {
                   if (t.length < 4) return false
                   var letters = 0
+                  var upper = 0
                   var nonSpace = 0
                   for (ch in t) {
                       if (ch.isWhitespace()) continue
                       nonSpace++
-                      if (ch.isLetter()) letters++
+                      if (ch.isLetter()) {
+                          letters++
+                          if (ch.isUpperCase()) upper++
+                      }
                   }
                   if (nonSpace == 0 || letters == 0) return false
                   if (letters.toFloat() / nonSpace < 0.6f) return false
                   if (buttonRegex.containsMatchIn(t.lowercase())) return false
+                  if (strict) {
+                      val wc = t.split(' ').filter { it.isNotEmpty() }.size
+                      if (wc < 3) return false
+                      if (upper.toFloat() / letters > 0.9f && wc < 7) return false
+                  }
                   return true
               }
 
@@ -1157,20 +1217,25 @@ jobs:
                       return
                   }
                   val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val cover = sp.getInt("mode", 0) == 1
+                  val isAuto = autoMode()
                   val dbg = sp.getInt("dbg", 0) == 1
-                  val px = fontPx(currentFs())
+                  val px: Float = if (isAuto) {
+                      (sub.lineH * 0.85f * currentFs()).coerceIn(curH * 0.02f, curH * 0.06f)
+                  } else {
+                      fontPx(currentFs())
+                  }
                   val pad = (px * 0.5f).toInt().coerceAtLeast(12)
                   t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
                   t.setPadding(pad * 2, pad, pad * 2, pad)
-                  t.text = if (dbg) "[" + tag + "] " + sub.text + "\n" + text else text
+                  val shown = if (dbg) "[" + tag + "] " + sub.text + "\n" + text else text
+                  t.text = shown
                   val maxW = (curW * 0.94f).toInt()
                   val limitW: Int
                   val cx: Int
                   var centerY = 0
                   var minW = 0
                   var minH = 0
-                  if (cover) {
+                  if (isAuto) {
                       limitW = maxW
                       cx = sub.rect.centerX()
                       minW = Math.min(maxW, sub.rect.width() + pad * 2)
@@ -1200,7 +1265,7 @@ jobs:
                       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                   val h = Math.max(t.measuredHeight, minH)
                   var top: Int
-                  if (cover) {
+                  if (isAuto) {
                       var bottom = sub.rect.bottom + pad
                       if (bottom > curH) bottom = curH
                       top = bottom - h
@@ -1221,7 +1286,7 @@ jobs:
                   overlayShown = true
                   peeking = false
                   lastText = sub.text
-                  shownTr = text
+                  shownTr = shown
                   lastSeenAt = SystemClock.uptimeMillis()
                   busy = false
               }
