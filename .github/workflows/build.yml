@@ -57,8 +57,8 @@ jobs:
                   applicationId = "__APP_ID__"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 9
-                  versionName = "1.8"
+                  versionCode = 10
+                  versionName = "1.9"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -132,6 +132,10 @@ jobs:
                   return if (m == 1) "Çeviri konumu: altyazının ÜSTÜNE BİNER (titreyebilir)" else "Çeviri konumu: SABİT, yeşil çerçevede (titremez)"
               }
 
+              private fun dbgLabel(d: Int): String {
+                  return if (d == 1) "Hata ayıklama: AÇIK (okunan yazıyı da gösterir)" else "Hata ayıklama: KAPALI"
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
@@ -174,6 +178,14 @@ jobs:
                       modeBtn.text = modeLabel(m)
                   }
 
+                  val dbgBtn = Button(this)
+                  dbgBtn.text = dbgLabel(sp.getInt("dbg", 0))
+                  dbgBtn.setOnClickListener {
+                      val d = if (sp.getInt("dbg", 0) == 1) 0 else 1
+                      sp.edit().putInt("dbg", d).apply()
+                      dbgBtn.text = dbgLabel(d)
+                  }
+
                   val toggle = Button(this)
                   toggle.setOnClickListener {
                       if (!OverlayService.running) {
@@ -197,6 +209,7 @@ jobs:
                   layout.addView(start)
                   layout.addView(edit)
                   layout.addView(modeBtn)
+                  layout.addView(dbgBtn)
                   layout.addView(toggle)
                   layout.addView(stop)
 
@@ -353,6 +366,7 @@ jobs:
               private var shownTr = ""
               private var lastSeenAt = 0L
               private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
+              private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "he", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i")
 
               private fun coverMode(): Boolean {
                   return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("mode", 0) == 1
@@ -822,10 +836,11 @@ jobs:
                           val fy = sp.getFloat("ay", 0.80f)
                           val fw = sp.getFloat("aw", 0.70f)
                           val fh = sp.getFloat("ah", 0.17f)
-                          val cx0 = (iw * fx).toInt().coerceIn(0, iw - 60)
-                          val cy0 = (ih * fy).toInt().coerceIn(0, ih - 60)
-                          val cw = (iw * fw).toInt().coerceIn(60, iw - cx0)
-                          var chh = (ih * fh).toInt().coerceIn(60, ih - cy0)
+                          val mg = 16
+                          val cx0 = ((iw * fx).toInt() - mg).coerceIn(0, iw - 60)
+                          val cy0 = ((ih * fy).toInt() - mg).coerceIn(0, ih - 60)
+                          val cw = ((iw * fw).toInt() + 2 * mg).coerceIn(60, iw - cx0)
+                          var chh = ((ih * fh).toInt() + 2 * mg).coerceIn(60, ih - cy0)
                           if (pad > 0 && cy0 + chh >= ih) chh -= 1
                           val buf = plane.buffer
                           buf.rewind()
@@ -900,10 +915,17 @@ jobs:
               }
 
               private fun pickSubtitle(res: Text, offX: Int, offY: Int): Sub? {
+                  val ov = subLp
+                  val ovRect: Rect? = if (overlayShown && ov != null && !coverMode()) Rect(ov.x, ov.y, ov.x + ov.width, ov.y + ov.height) else null
                   val lines = ArrayList<Text.Line>()
                   for (b in res.textBlocks) {
                       for (l in b.lines) {
                           val r = l.boundingBox ?: continue
+                          if (ovRect != null) {
+                              val rr = Rect(r)
+                              rr.offset(offX, offY)
+                              if (Rect.intersects(rr, ovRect)) continue
+                          }
                           if (l.text.trim().length < 2) continue
                           lines.add(l)
                       }
@@ -984,25 +1006,63 @@ jobs:
                   return true
               }
 
+              private fun looksEnglish(t: String): Boolean {
+                  var n = 0
+                  for (w in t.lowercase().split(Regex("[^a-z']+"))) {
+                      if (w.isNotEmpty() && w in enWords) n++
+                  }
+                  return n >= 2
+              }
+
               private fun cleanText(s: String): String {
                   var t = s.replace("|", "I")
                   t = t.replace(Regex("\\s+"), " ").trim()
                   t = t.replace(Regex("\\s+([,.!?;:])"), "\$1")
+                  if (looksEnglish(t)) {
+                      t = t.replace(Regex("\\bl(?=['\u2019](m|ll|ve|d|s)\\b)"), "I")
+                      t = t.replace(Regex("\\bl\\b"), "I")
+                      t = t.replace(Regex("\\bl([tnsf])\\b")) { m -> "I" + m.groupValues[1] }
+                  }
                   return t
               }
 
-              private fun words(s: String): Set<String> {
-                  return s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }.toSet()
+              private fun norm(s: String): String {
+                  val sb = StringBuilder()
+                  var lastSpace = true
+                  for (ch in s.lowercase()) {
+                      if (ch.isLetterOrDigit()) {
+                          sb.append(ch)
+                          lastSpace = false
+                      } else if (!lastSpace) {
+                          sb.append(' ')
+                          lastSpace = true
+                      }
+                  }
+                  return sb.toString().trim()
               }
 
               private fun similar(a: String, b: String): Boolean {
                   if (a.isEmpty() || b.isEmpty()) return false
-                  val wa = words(a)
-                  val wb = words(b)
-                  if (wa.isEmpty() || wb.isEmpty()) return a == b
-                  var inter = 0
-                  for (w in wa) if (w in wb) inter++
-                  return inter.toFloat() / Math.max(wa.size, wb.size) >= 0.65f
+                  val x = norm(a)
+                  val y = norm(b)
+                  if (x.isEmpty() || y.isEmpty()) return false
+                  if (x == y) return true
+                  val mx = Math.max(x.length, y.length)
+                  if (Math.abs(x.length - y.length) * 5 > mx) return false
+                  var prev = IntArray(y.length + 1) { it }
+                  var cur = IntArray(y.length + 1)
+                  for (i in 1..x.length) {
+                      cur[0] = i
+                      for (j in 1..y.length) {
+                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
+                          cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                      }
+                      val tmp = prev
+                      prev = cur
+                      cur = tmp
+                  }
+                  val d = prev[y.length]
+                  return 1f - d.toFloat() / mx >= 0.82f
               }
 
               private fun googleTranslate(text: String): String? {
@@ -1034,11 +1094,17 @@ jobs:
               private fun translateAndShow(sub: Sub) {
                   val cached = cache[sub.text]
                   if (cached != null) {
-                      render(sub, cached)
+                      render(sub, cached, "online")
                       return
                   }
                   net.execute {
-                      val out: String? = try { googleTranslate(sub.text) } catch (e: Exception) { null }
+                      var o: String? = null
+                      for (i in 0 until 2) {
+                          if (o == null) {
+                              o = try { googleTranslate(sub.text) } catch (e: Exception) { null }
+                          }
+                      }
+                      val out = o
                       handler.post {
                           if (!auto || editing) {
                               busy = false
@@ -1050,7 +1116,7 @@ jobs:
                           } else {
                               if (cache.size > 200) cache.clear()
                               cache[sub.text] = out
-                              render(sub, out)
+                              render(sub, out, "online")
                           }
                       }
                   }
@@ -1075,7 +1141,7 @@ jobs:
                           tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
                               .addOnSuccessListener {
                                   tr.translate(sub.text)
-                                      .addOnSuccessListener { out -> render(sub, out) }
+                                      .addOnSuccessListener { out -> render(sub, out, "offline") }
                                       .addOnFailureListener { busy = false }
                               }
                               .addOnFailureListener { busy = false }
@@ -1083,7 +1149,7 @@ jobs:
                       .addOnFailureListener { busy = false }
               }
 
-              private fun render(sub: Sub, text: String) {
+              private fun render(sub: Sub, text: String, tag: String) {
                   val t = subtitle
                   val lp = subLp
                   if (!auto || editing || t == null || lp == null) {
@@ -1092,29 +1158,43 @@ jobs:
                   }
                   val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
                   val cover = sp.getInt("mode", 0) == 1
+                  val dbg = sp.getInt("dbg", 0) == 1
                   val px = fontPx(currentFs())
                   val pad = (px * 0.5f).toInt().coerceAtLeast(12)
                   t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
                   t.setPadding(pad * 2, pad, pad * 2, pad)
-                  t.text = text
+                  t.text = if (dbg) "[" + tag + "] " + sub.text + "\n" + text else text
                   val maxW = (curW * 0.94f).toInt()
-                  val w: Int
+                  val limitW: Int
                   val cx: Int
-                  val minH: Int
                   var centerY = 0
+                  var minW = 0
+                  var minH = 0
                   if (cover) {
-                      val minW = (curW * 0.30f).toInt()
-                      w = (sub.rect.width() * 1.2f + pad * 4).toInt().coerceIn(minW, maxW)
+                      limitW = maxW
                       cx = sub.rect.centerX()
+                      minW = Math.min(maxW, sub.rect.width() + pad * 2)
                       minH = sub.rect.height() + pad * 2
                   } else {
                       val box = trBox(sp)
                       val bw = (curW * box[2]).toInt()
-                      w = bw.coerceIn(300, maxW)
+                      limitW = bw.coerceIn(300, maxW)
                       cx = (curW * box[0]).toInt() + bw / 2
                       centerY = (curH * box[1]).toInt() + (curH * box[3]).toInt() / 2
-                      minH = 0
                   }
+                  t.measure(
+                      View.MeasureSpec.makeMeasureSpec(limitW, View.MeasureSpec.AT_MOST),
+                      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                  var w = t.measuredWidth
+                  val lay = t.layout
+                  if (lay != null && lay.lineCount > 0) {
+                      var mx = 0f
+                      for (i in 0 until lay.lineCount) {
+                          mx = Math.max(mx, lay.getLineWidth(i))
+                      }
+                      w = Math.min(limitW, Math.ceil(mx.toDouble()).toInt() + t.paddingLeft + t.paddingRight + 2)
+                  }
+                  if (w < minW) w = minW
                   t.measure(
                       View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
