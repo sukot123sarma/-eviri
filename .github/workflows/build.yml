@@ -54,7 +54,7 @@ jobs:
             namespace = "com.ceviri.altyazi"
             compileSdk = 34
             defaultConfig {
-              applicationId = "APP_ID"
+              applicationId = "com.altyazi.cevirmen"
               minSdk = 26
               targetSdk = 34
               versionCode = 11
@@ -1340,3 +1340,4 @@ jobs:
         with:
           name: ${{ env.APK_NAME }}
           path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
+run-name: sarıl
