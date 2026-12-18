@@ -57,8 +57,8 @@ jobs:
               applicationId = "com.altyazi.cevirmen"
               minSdk = 26
               targetSdk = 34
-              versionCode = 12
-              versionName = "2.1"
+              versionCode = 13
+              versionName = "2.2"
             }
             compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
@@ -129,7 +129,7 @@ jobs:
               private var toggleBtn: Button? = null
 
               private fun modeLabel(m: Int): String {
-                  return if (m == 1) "Çeviri konumu: OTOMATİK (altyazıya uyum sağlar, üstüne biner)" else "Çeviri konumu: SABİT (mavi ve yeşil çerçeveyle)"
+                  return if (m == 1) "Çeviri konumu: OTOMATİK (turuncu alan + altyazıya uyum)" else "Çeviri konumu: SABİT (mavi ve yeşil çerçeveyle)"
               }
 
               private fun dbgLabel(d: Int): String {
@@ -145,7 +145,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda çerçeve ayarlamana gerek yok, altyazıyı kendisi bulur. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan.\n3) SABİT modda: Altyazı Alanını Ayarla'ya bas, MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda Altyazı Alanını Ayarla ile TURUNCU kutuyu altyazının üstüne getir, boyutunu ayarla ve TAMAM'a bas.\n3) SABİT modda: MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -373,6 +373,14 @@ jobs:
                   return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("m2", 1) == 1
               }
 
+              private fun autoBox(sp: SharedPreferences): FloatArray {
+                  return floatArrayOf(
+                      sp.getFloat("ox", 0.12f),
+                      sp.getFloat("oy", 0.65f),
+                      sp.getFloat("ow", 0.76f),
+                      sp.getFloat("oh", 0.25f))
+              }
+
               private fun trBox(sp: SharedPreferences): FloatArray {
                   val ax = sp.getFloat("ax", 0.15f)
                   val ay = sp.getFloat("ay", 0.80f)
@@ -395,13 +403,16 @@ jobs:
               }
 
               private fun scanRect(iw: Int, ih: Int): IntArray {
-                  if (autoMode()) {
-                      val x0 = (iw * 0.05f).toInt()
-                      val y0 = (ih * 0.55f).toInt()
-                      return intArrayOf(x0, y0, iw - 2 * x0, (ih * 0.43f).toInt())
-                  }
                   val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val mg = 16
+                  val mg = 12
+                  if (autoMode()) {
+                      val b = autoBox(sp)
+                      val x0 = (iw * b[0]).toInt() - mg
+                      val y0 = (ih * b[1]).toInt() - mg
+                      val w = (iw * b[2]).toInt() + 2 * mg
+                      val h = (ih * b[3]).toInt() + 2 * mg
+                      return intArrayOf(x0, y0, w, h)
+                  }
                   val x0 = (iw * sp.getFloat("ax", 0.15f)).toInt() - mg
                   val y0 = (ih * sp.getFloat("ay", 0.80f)).toInt() - mg
                   val w = (iw * sp.getFloat("aw", 0.70f)).toInt() + 2 * mg
@@ -697,15 +708,18 @@ jobs:
                   samples.clear()
 
                   if (autoMode()) {
-                      val pw = 560
-                      val ph = 300
-                      val lpA = editParams(pw, ph, (curW - pw) / 2, (curH * 0.5f).toInt())
+                      val ab = autoBox(sp)
+                      val pw = (curW * ab[2]).toInt().coerceIn(480, curW)
+                      val ph = (curH * ab[3]).toInt().coerceIn(220, curH)
+                      val px = (curW * ab[0]).toInt().coerceIn(0, Math.max(0, curW - pw))
+                      val py = (curH * ab[1]).toInt().coerceIn(0, Math.max(0, curH - ph))
+                      val lpA = editParams(pw, ph, px, py)
                       val panel = buildFrame(lpA, Color.rgb(255, 165, 0),
-                          "OTOMATİK MOD: çerçeve gerekmez. A-/A+ ile yazı boyutunu ayarla", 520, 300)
+                          "TURUNCU: Okunacak altyazı alanı. A-/A+ boyut, bitince TAMAM", 480, 220)
                       wm.addView(panel, lpA)
                       editView = panel
                       editLp = lpA
-                      Toast.makeText(this, "Otomatik modda çerçeve gerekmez. Yazı boyutu için A- / A+, bitince TAMAM", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Turuncu kutuyu altyazının üstüne getir, boyutunu ayarla ve TAMAM'a bas", Toast.LENGTH_LONG).show()
                       return
                   }
 
@@ -737,23 +751,30 @@ jobs:
 
               private fun finishEdit() {
                   val v = editView ?: return
-                  val lb = editLp
+                  val la = editLp
                   val lg = editLp2
                   val manual = editView2 != null
                   val s = screenSize()
-                  if (manual && s[0] > 0 && s[1] > 0) {
+                  if (s[0] > 0 && s[1] > 0) {
                       val ed = getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                      if (lb != null) {
-                          ed.putFloat("ax", lb.x.toFloat() / s[0])
-                          ed.putFloat("ay", lb.y.toFloat() / s[1])
-                          ed.putFloat("aw", lb.width.toFloat() / s[0])
-                          ed.putFloat("ah", lb.height.toFloat() / s[1])
-                      }
-                      if (lg != null) {
-                          ed.putFloat("tx", lg.x.toFloat() / s[0])
-                          ed.putFloat("ty", lg.y.toFloat() / s[1])
-                          ed.putFloat("tw", lg.width.toFloat() / s[0])
-                          ed.putFloat("th", lg.height.toFloat() / s[1])
+                      if (manual) {
+                          if (la != null) {
+                              ed.putFloat("ax", la.x.toFloat() / s[0])
+                              ed.putFloat("ay", la.y.toFloat() / s[1])
+                              ed.putFloat("aw", la.width.toFloat() / s[0])
+                              ed.putFloat("ah", la.height.toFloat() / s[1])
+                          }
+                          if (lg != null) {
+                              ed.putFloat("tx", lg.x.toFloat() / s[0])
+                              ed.putFloat("ty", lg.y.toFloat() / s[1])
+                              ed.putFloat("tw", lg.width.toFloat() / s[0])
+                              ed.putFloat("th", lg.height.toFloat() / s[1])
+                          }
+                      } else if (la != null) {
+                          ed.putFloat("ox", la.x.toFloat() / s[0])
+                          ed.putFloat("oy", la.y.toFloat() / s[1])
+                          ed.putFloat("ow", la.width.toFloat() / s[0])
+                          ed.putFloat("oh", la.height.toFloat() / s[1])
                       }
                       ed.apply()
                   }
@@ -1034,14 +1055,19 @@ jobs:
                   }
                   rect.offset(offX, offY)
                   val lineH = sumH / chosen.size
-                  if (strict) {
-                      val cx = rect.centerX()
-                      if (cx < curW * 0.25f || cx > curW * 0.75f) return null
-                      if (lineH < curH * 0.015f) return null
-                  }
-                  val text = cleanText(sb.toString())
+                  if (strict && lineH < curH * 0.014f) return null
+                  val text = simplifyForTranslate(cleanText(sb.toString()))
                   if (!looksLikeSubtitle(text, strict)) return null
                   return Sub(text, rect, lineH)
+              }
+
+              private fun simplifyForTranslate(raw: String): String {
+                  var s = raw.replace(Regex("\\[[^\\]]{1,30}\\]"), " ")
+                  s = s.replace(Regex("\\([^\\)]{1,24}\\)"), " ")
+                  s = s.replace(Regex("^[A-ZÇĞİÖŞÜ0-9_\\s]{2,18}:\\s+"), "")
+                  s = s.replace(Regex("([.!?…])\\1+"), "\$1")
+                  s = s.replace(Regex("\\s+"), " ").trim()
+                  return s
               }
 
               private fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {
@@ -1062,10 +1088,7 @@ jobs:
                   if (buttonRegex.containsMatchIn(t.lowercase())) return false
                   val wc = t.split(' ').filter { it.isNotEmpty() }.size
                   if (wc < 2) return false
-                  if (strict) {
-                      if (wc < 3) return false
-                      if (upper.toFloat() / letters > 0.9f && wc < 7) return false
-                  }
+                  if (strict && upper.toFloat() / letters > 0.92f && wc < 6) return false
                   return true
               }
 
