@@ -5,7 +5,7 @@ env:
   APK_NAME: "AltyaziAvcisi"
 on:
   push:
-  workflow_dispatch:
+    workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,1304 +19,1316 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/ceviri/altyazi
           cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "CeviriAltyazi"
-          include(":app")
-          EOF
+pluginManagement {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+}
+dependencyResolutionManagement {
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+rootProject.name = "CeviriAltyazi"
+include(":app")
+EOF
           cat > build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application") version "8.5.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
-          }
-          EOF
+plugins {
+  id("com.android.application") version "8.5.2" apply false
+  id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+EOF
           cat > gradle.properties <<'EOF'
-          android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx3g
-          EOF
+android.useAndroidX=true
+org.gradle.jvmargs=-Xmx3g
+EOF
           cat > app/build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
-          android {
-              namespace = "com.ceviri.altyazi"
-              compileSdk = 34
-              defaultConfig {
-                  applicationId = "__APP_ID__"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = 11
-                  versionName = "2.0"
-              }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          dependencies {
-              implementation("com.google.mlkit:text-recognition:16.0.0")
-              implementation("com.google.mlkit:translate:17.0.3")
-              implementation("com.google.mlkit:language-id:17.0.5")
-          }
-          EOF
+plugins {
+  id("com.android.application")
+  id("org.jetbrains.kotlin.android")
+}
+android {
+  namespace = "com.ceviri.altyazi"
+  compileSdk = 34
+  defaultConfig {
+    applicationId = "APP_ID"
+    minSdk = 26
+    targetSdk = 34
+    versionCode = 11
+    versionName = "2.0"
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+}
+dependencies {
+  implementation("com.google.mlkit:text-recognition:16.0.0")
+  implementation("com.google.mlkit:translate:17.0.3")
+  implementation("com.google.mlkit:language-id:17.0.5")
+}
+EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <application
-                  android:label="__APP_NAME__"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:screenOrientation="sensorLandscape">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-                  <service
-                      android:name=".OverlayService"
-                      android:exported="false"
-                      android:foregroundServiceType="mediaProjection"/>
-              </application>
-          </manifest>
-          EOF
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<application  
+android:label="__APP_NAME__"  
+android:theme="@android:style/Theme.Material.Light.NoActionBar">
+<activity  
+android:name=".MainActivity"  
+android:exported="true"  
+android:screenOrientation="sensorLandscape">
+<intent-filter>
+<action android:name="android.intent.action.MAIN"/>
+<category android:name="android.intent.category.LAUNCHER"/>
+</intent-filter>
+</activity>
+<service  
+android:name=".OverlayService"  
+android:exported="false"  
+android:foregroundServiceType="mediaProjection"/>
+</application>
+</manifest>
+EOF
       - name: MainActivity
         run: |
           cat > app/src/main/java/com/ceviri/altyazi/MainActivity.kt <<'EOF'
-          package com.ceviri.altyazi
+package com.ceviri.altyazi
 
-          import android.app.Activity
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.media.projection.MediaProjectionManager
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.view.Gravity
-          import android.widget.Button
-          import android.widget.LinearLayout
-          import android.widget.ScrollView
-          import android.widget.TextView
-          import android.widget.Toast
+import android.app.Activity  
+import android.content.Context  
+import android.content.Intent  
+import android.content.pm.PackageManager  
+import android.media.projection.MediaProjectionManager  
+import android.net.Uri  
+import android.os.Build  
+import android.os.Bundle  
+import android.provider.Settings  
+import android.view.Gravity  
+import android.widget.Button  
+import android.widget.LinearLayout  
+import android.widget.ScrollView  
+import android.widget.TextView  
+import android.widget.Toast  
 
-          class MainActivity : Activity() {
-              private val reqProjection = 1001
-              private val reqNotif = 1002
-              private var status: TextView? = null
-              private var toggleBtn: Button? = null
+class MainActivity : Activity() {  
+    private val reqProjection = 1001  
+    private val reqNotif = 1002  
+    private var status: TextView? = null  
+    private var toggleBtn: Button? = null  
 
-              private fun modeLabel(m: Int): String {
-                  return if (m == 1) "Çeviri konumu: OTOMATİK (altyazıya uyum sağlar, üstüne biner)" else "Çeviri konumu: SABİT (mavi ve yeşil çerçeveyle)"
-              }
+    private fun modeLabel(m: Int): String {  
+        return if (m == 1) "Çeviri konumu: OTOMATİK (altyazıya uyum sağlar, üstüne biner)" else "Çeviri konumu: SABİT (mavi ve yeşil çerçeveyle)"  
+    }  
 
-              private fun dbgLabel(d: Int): String {
-                  return if (d == 1) "Hata ayıklama: AÇIK (okunan yazıyı da gösterir)" else "Hata ayıklama: KAPALI"
-              }
+    private fun dbgLabel(d: Int): String {  
+        return if (d == 1) "Hata ayıklama: AÇIK (okunan yazıyı da gösterir)" else "Hata ayıklama: KAPALI"  
+    }  
 
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val layout = LinearLayout(this)
-                  layout.orientation = LinearLayout.VERTICAL
-                  layout.gravity = Gravity.CENTER
-                  layout.setPadding(60, 60, 60, 60)
+    override fun onCreate(savedInstanceState: Bundle?) {  
+        super.onCreate(savedInstanceState)  
+        val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)  
+        val layout = LinearLayout(this)  
+        layout.orientation = LinearLayout.VERTICAL  
+        layout.gravity = Gravity.CENTER  
+        layout.setPadding(60, 60, 60, 60)  
 
-                  val info = TextView(this)
-                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda çerçeve ayarlamana gerek yok, altyazıyı kendisi bulur. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan.\n3) SABİT modda: Altyazı Alanını Ayarla'ya bas, MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
-                  info.textSize = 20f
-                  info.gravity = Gravity.CENTER
+        val info = TextView(this)  
+        info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda çerçeve ayarlamana gerek yok, altyazıyı kendisi bulur. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan.\n3) SABİT modda: Altyazı Alanını Ayarla'ya bas, MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."  
+        info.textSize = 20f  
+        info.gravity = Gravity.CENTER  
 
-                  val st = TextView(this)
-                  st.textSize = 18f
-                  st.gravity = Gravity.CENTER
-                  st.setPadding(0, 30, 0, 30)
-                  status = st
+        val st = TextView(this)  
+        st.textSize = 18f  
+        st.gravity = Gravity.CENTER  
+        st.setPadding(0, 30, 0, 30)  
+        status = st  
 
-                  val start = Button(this)
-                  start.text = "Başlat"
-                  start.setOnClickListener { begin() }
+        val start = Button(this)  
+        start.text = "Başlat"  
+        start.setOnClickListener { begin() }  
 
-                  val edit = Button(this)
-                  edit.text = "Altyazı Alanını Ayarla"
-                  edit.setOnClickListener {
-                      if (!OverlayService.running) {
-                          Toast.makeText(this, "Önce Başlat'a bas", Toast.LENGTH_SHORT).show()
-                      } else {
-                          startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACT_EDIT))
-                          moveTaskToBack(true)
-                      }
-                  }
+        val edit = Button(this)  
+        edit.text = "Altyazı Alanını Ayarla"  
+        edit.setOnClickListener {  
+            if (!OverlayService.running) {  
+                Toast.makeText(this, "Önce Başlat'a bas", Toast.LENGTH_SHORT).show()  
+            } else {  
+                startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACT_EDIT))  
+                moveTaskToBack(true)  
+            }  
+        }  
 
-                  val modeBtn = Button(this)
-                  modeBtn.text = modeLabel(sp.getInt("m2", 1))
-                  modeBtn.setOnClickListener {
-                      val m = if (sp.getInt("m2", 1) == 1) 0 else 1
-                      sp.edit().putInt("m2", m).apply()
-                      modeBtn.text = modeLabel(m)
-                  }
+        val modeBtn = Button(this)  
+        modeBtn.text = modeLabel(sp.getInt("m2", 1))  
+        modeBtn.setOnClickListener {  
+            val m = if (sp.getInt("m2", 1) == 1) 0 else 1  
+            sp.edit().putInt("m2", m).apply()  
+            modeBtn.text = modeLabel(m)  
+        }  
 
-                  val dbgBtn = Button(this)
-                  dbgBtn.text = dbgLabel(sp.getInt("dbg", 0))
-                  dbgBtn.setOnClickListener {
-                      val d = if (sp.getInt("dbg", 0) == 1) 0 else 1
-                      sp.edit().putInt("dbg", d).apply()
-                      dbgBtn.text = dbgLabel(d)
-                  }
+        val dbgBtn = Button(this)  
+        dbgBtn.text = dbgLabel(sp.getInt("dbg", 0))  
+        dbgBtn.setOnClickListener {  
+            val d = if (sp.getInt("dbg", 0) == 1) 0 else 1  
+            sp.edit().putInt("dbg", d).apply()  
+            dbgBtn.text = dbgLabel(d)  
+        }  
 
-                  val toggle = Button(this)
-                  toggle.setOnClickListener {
-                      if (!OverlayService.running) {
-                          Toast.makeText(this, "Önce Başlat'a bas", Toast.LENGTH_SHORT).show()
-                      } else {
-                          startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACT_TOGGLE))
-                          toggle.postDelayed({ refreshUi() }, 400)
-                      }
-                  }
-                  toggleBtn = toggle
+        val toggle = Button(this)  
+        toggle.setOnClickListener {  
+            if (!OverlayService.running) {  
+                Toast.makeText(this, "Önce Başlat'a bas", Toast.LENGTH_SHORT).show()  
+            } else {  
+                startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACT_TOGGLE))  
+                toggle.postDelayed({ refreshUi() }, 400)  
+            }  
+        }  
+        toggleBtn = toggle  
 
-                  val stop = Button(this)
-                  stop.text = "Durdur"
-                  stop.setOnClickListener {
-                      stopService(Intent(this, OverlayService::class.java))
-                      stop.postDelayed({ refreshUi() }, 400)
-                  }
+        val stop = Button(this)  
+        stop.text = "Durdur"  
+        stop.setOnClickListener {  
+            stopService(Intent(this, OverlayService::class.java))  
+            stop.postDelayed({ refreshUi() }, 400)  
+        }  
 
-                  layout.addView(info)
-                  layout.addView(st)
-                  layout.addView(start)
-                  layout.addView(edit)
-                  layout.addView(modeBtn)
-                  layout.addView(dbgBtn)
-                  layout.addView(toggle)
-                  layout.addView(stop)
+        layout.addView(info)  
+        layout.addView(st)  
+        layout.addView(start)  
+        layout.addView(edit)  
+        layout.addView(modeBtn)  
+        layout.addView(dbgBtn)  
+        layout.addView(toggle)  
+        layout.addView(stop)  
 
-                  val scroll = ScrollView(this)
-                  scroll.addView(layout)
-                  setContentView(scroll)
-                  refreshUi()
-              }
+        val scroll = ScrollView(this)  
+        scroll.addView(layout)  
+        setContentView(scroll)  
+        refreshUi()  
+    }  
 
-              override fun onResume() {
-                  super.onResume()
-                  refreshUi()
-              }
+    override fun onResume() {  
+        super.onResume()  
+        refreshUi()  
+    }  
 
-              private fun refreshUi() {
-                  val run = OverlayService.running
-                  val on = OverlayService.autoOn
-                  status?.text = if (!run) "Durum: Çalışmıyor" else if (on) "Durum: Çeviri AÇIK" else "Durum: Çeviri KAPALI"
-                  toggleBtn?.text = if (run && on) "Çeviriyi Kapat" else "Çeviriyi Aç"
-              }
+    private fun refreshUi() {  
+        val run = OverlayService.running  
+        val on = OverlayService.autoOn  
+        status?.text = if (!run) "Durum: Çalışmıyor" else if (on) "Durum: Çeviri AÇIK" else "Durum: Çeviri KAPALI"  
+        toggleBtn?.text = if (run && on) "Çeviriyi Kapat" else "Çeviriyi Aç"  
+    }  
 
-              private fun begin() {
-                  if (OverlayService.running) {
-                      Toast.makeText(this, "Zaten çalışıyor", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  if (!Settings.canDrawOverlays(this)) {
-                      Toast.makeText(this, "Açılan ekranda bu uygulamaya izin ver, sonra geri dönüp tekrar Başlat'a bas", Toast.LENGTH_LONG).show()
-                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
-                      return
-                  }
-                  if (Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reqNotif)
-                      return
-                  }
-                  askProjection()
-              }
+    private fun begin() {  
+        if (OverlayService.running) {  
+            Toast.makeText(this, "Zaten çalışıyor", Toast.LENGTH_SHORT).show()  
+            return  
+        }  
+        if (!Settings.canDrawOverlays(this)) {  
+            Toast.makeText(this, "Açılan ekranda bu uygulamaya izin ver, sonra geri dönüp tekrar Başlat'a bas", Toast.LENGTH_LONG).show()  
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))  
+            return  
+        }  
+        if (Build.VERSION.SDK_INT >= 33 &&  
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {  
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reqNotif)  
+            return  
+        }  
+        askProjection()  
+    }  
 
-              override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-                  if (requestCode == reqNotif) askProjection()
-              }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {  
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)  
+        if (requestCode == reqNotif) askProjection()  
+    }  
 
-              private fun askProjection() {
-                  val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                  startActivityForResult(mpm.createScreenCaptureIntent(), reqProjection)
-              }
+    private fun askProjection() {  
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager  
+        startActivityForResult(mpm.createScreenCaptureIntent(), reqProjection)  
+    }  
 
-              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-                  super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == reqProjection && resultCode == RESULT_OK && data != null) {
-                      val i = Intent(this, OverlayService::class.java)
-                      i.putExtra("code", resultCode)
-                      i.putExtra("data", data)
-                      startForegroundService(i)
-                      moveTaskToBack(true)
-                  }
-              }
-          }
-          EOF
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {  
+        super.onActivityResult(requestCode, resultCode, data)  
+        if (requestCode == reqProjection && resultCode == RESULT_OK && data != null) {  
+            val i = Intent(this, OverlayService::class.java)  
+            i.putExtra("code", resultCode)  
+            i.putExtra("data", data)  
+            startForegroundService(i)  
+            moveTaskToBack(true)  
+        }  
+    }  
+}  
+EOF
       - name: OverlayService
         run: |
           cat > app/src/main/java/com/ceviri/altyazi/OverlayService.kt <<'EOF'
-          package com.ceviri.altyazi
+package com.ceviri.altyazi
 
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.content.SharedPreferences
-          import android.content.pm.ServiceInfo
-          import android.graphics.Bitmap
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.Rect
-          import android.graphics.drawable.GradientDrawable
-          import android.graphics.drawable.Icon
-          import android.hardware.display.DisplayManager
-          import android.hardware.display.VirtualDisplay
-          import android.media.ImageReader
-          import android.media.projection.MediaProjection
-          import android.media.projection.MediaProjectionManager
-          import android.os.Build
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import android.os.SystemClock
-          import android.util.DisplayMetrics
-          import android.util.TypedValue
-          import android.view.Gravity
-          import android.view.MotionEvent
-          import android.view.View
-          import android.view.WindowManager
-          import android.widget.Button
-          import android.widget.FrameLayout
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
-          import com.google.mlkit.common.model.DownloadConditions
-          import com.google.mlkit.nl.languageid.LanguageIdentification
-          import com.google.mlkit.nl.translate.TranslateLanguage
-          import com.google.mlkit.nl.translate.Translation
-          import com.google.mlkit.nl.translate.Translator
-          import com.google.mlkit.nl.translate.TranslatorOptions
-          import com.google.mlkit.vision.common.InputImage
-          import com.google.mlkit.vision.text.Text
-          import com.google.mlkit.vision.text.TextRecognition
-          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-          import java.util.concurrent.Executors
+import android.app.Notification  
+import android.app.NotificationChannel  
+import android.app.NotificationManager  
+import android.app.PendingIntent  
+import android.app.Service  
+import android.content.Context  
+import android.content.Intent  
+import android.content.SharedPreferences  
+import android.content.pm.ServiceInfo  
+import android.graphics.Color  
+import android.graphics.PixelFormat  
+import android.graphics.Rect  
+import android.graphics.drawable.GradientDrawable  
+import android.graphics.drawable.Icon  
+import android.hardware.display.DisplayManager  
+import android.hardware.display.VirtualDisplay  
+import android.media.ImageReader  
+import android.media.projection.MediaProjection  
+import android.media.projection.MediaProjectionManager  
+import android.os.Build  
+import android.os.Handler  
+import android.os.IBinder  
+import android.os.Looper  
+import android.os.SystemClock  
+import android.util.DisplayMetrics  
+import android.util.TypedValue  
+import android.view.Gravity  
+import android.view.MotionEvent  
+import android.view.View  
+import android.view.WindowManager  
+import android.widget.Button  
+import android.widget.FrameLayout  
+import android.widget.LinearLayout  
+import android.widget.TextView  
+import android.widget.Toast  
+import android.graphics.Bitmap  
+import com.google.mlkit.common.model.DownloadConditions  
+import com.google.mlkit.nl.languageid.LanguageIdentification  
+import com.google.mlkit.nl.translate.TranslateLanguage  
+import com.google.mlkit.nl.translate.Translation  
+import com.google.mlkit.nl.translate.Translator  
+import com.google.mlkit.nl.translate.TranslatorOptions  
+import com.google.mlkit.vision.common.InputImage  
+import com.google.mlkit.vision.text.Text  
+import com.google.mlkit.vision.text.TextRecognition  
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions  
+import java.util.concurrent.Executors  
 
-          class OverlayService : Service() {
-              companion object {
-                  const val ACT_TOGGLE = "com.ceviri.altyazi.TOGGLE"
-                  const val ACT_STOP = "com.ceviri.altyazi.STOP"
-                  const val ACT_EDIT = "com.ceviri.altyazi.EDIT"
-                  @Volatile var running = false
-                  @Volatile var autoOn = false
-              }
+class OverlayService : Service() {  
+    companion object {  
+        const val ACT_TOGGLE = "com.ceviri.altyazi.TOGGLE"  
+        const val ACT_STOP = "com.ceviri.altyazi.STOP"  
+        const val ACT_EDIT = "com.ceviri.altyazi.EDIT"  
+        @Volatile var running = false  
+        @Volatile var autoOn = false  
+    }  
 
-              private class Sub(val text: String, val rect: Rect, val lineH: Int)
+    private class Sub(val text: String, val rect: Rect, val lineH: Int)  
 
-              private lateinit var wm: WindowManager
-              private val handler = Handler(Looper.getMainLooper())
-              private var projection: MediaProjection? = null
-              private var reader: ImageReader? = null
-              private var vd: VirtualDisplay? = null
-              private var lastImg: android.media.Image? = null
-              private var curW = 0
-              private var curH = 0
-              private var dpi = 320
-              private var capToken = 0
-              private var busySince = 0L
-              private var subtitle: TextView? = null
-              private var subLp: WindowManager.LayoutParams? = null
-              private var editView: FrameLayout? = null
-              private var editLp: WindowManager.LayoutParams? = null
-              private var editView2: FrameLayout? = null
-              private var editLp2: WindowManager.LayoutParams? = null
-              private val samples = ArrayList<TextView>()
-              private var editing = false
-              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-              private val translators = HashMap<String, Translator>()
-              private val cache = HashMap<String, String>()
-              private val net = Executors.newSingleThreadExecutor()
-              private var busy = false
-              private var auto = true
-              private var overlayShown = false
-              private var peeking = false
-              private var lastText = ""
-              private var shownTr = ""
-              private var lastSeenAt = 0L
-              private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
-              private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "he", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i")
+    private lateinit var wm: WindowManager  
+    private val handler = Handler(Looper.getMainLooper())  
+    private var projection: MediaProjection? = null  
+    private var reader: ImageReader? = null  
+    private var vd: VirtualDisplay? = null  
+    private var lastImg: android.media.Image? = null  
+    private var curW = 0  
+    private var curH = 0  
+    private var dpi = 320  
+    private var capToken = 0  
+    private var busySince = 0L  
+    private var subtitle: TextView? = null  
+    private var subLp: WindowManager.LayoutParams? = null  
+    private var editView: FrameLayout? = null  
+    private var editLp: WindowManager.LayoutParams? = null  
+    private var editView2: FrameLayout? = null  
+    private var editLp2: WindowManager.LayoutParams? = null  
+    private val samples = ArrayList<TextView>()  
+    private var editing = false  
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)  
+    private val translators = HashMap<String, Translator>()  
+    private val cache = HashMap<String, String>()  
+    private val net = Executors.newSingleThreadExecutor()  
+    private var busy = false  
+    private var auto = true  
+    private var overlayShown = false  
+    private var peeking = false  
+    private var lastText = ""  
+    private var shownTr = ""  
+    private var lastSeenAt = 0L  
+    private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")  
+    private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "he", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i")  
 
-              private fun autoMode(): Boolean {
-                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("m2", 1) == 1
-              }
+    private fun autoMode(): Boolean {  
+        return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("m2", 1) == 1  
+    }  
 
-              private fun trBox(sp: SharedPreferences): FloatArray {
-                  val ax = sp.getFloat("ax", 0.15f)
-                  val ay = sp.getFloat("ay", 0.80f)
-                  val aw = sp.getFloat("aw", 0.70f)
-                  return floatArrayOf(
-                      sp.getFloat("tx", ax),
-                      sp.getFloat("ty", Math.max(0.02f, ay - 0.13f)),
-                      sp.getFloat("tw", aw),
-                      sp.getFloat("th", 0.10f))
-              }
+    private fun trBox(sp: SharedPreferences): FloatArray {  
+        val ax = sp.getFloat("ax", 0.15f)  
+        val ay = sp.getFloat("ay", 0.80f)  
+        val aw = sp.getFloat("aw", 0.70f)  
+        return floatArrayOf(  
+            sp.getFloat("tx", ax),  
+            sp.getFloat("ty", Math.max(0.02f, ay - 0.13f)),  
+            sp.getFloat("tw", aw),  
+            sp.getFloat("th", 0.10f))  
+    }  
 
-              private fun scanRect(iw: Int, ih: Int): IntArray {
-                  if (autoMode()) {
-                      val x0 = (iw * 0.05f).toInt()
-                      val y0 = (ih * 0.55f).toInt()
-                      return intArrayOf(x0, y0, iw - 2 * x0, (ih * 0.43f).toInt())
-                  }
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val mg = 16
-                  val x0 = (iw * sp.getFloat("ax", 0.15f)).toInt() - mg
-                  val y0 = (ih * sp.getFloat("ay", 0.80f)).toInt() - mg
-                  val w = (iw * sp.getFloat("aw", 0.70f)).toInt() + 2 * mg
-                  val h = (ih * sp.getFloat("ah", 0.17f)).toInt() + 2 * mg
-                  return intArrayOf(x0, y0, w, h)
-              }
+    private fun greenRectPx(iw: Int, ih: Int): Rect {  
+        val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)  
+        val box = trBox(sp)  
+        val gx = (iw * box[0]).toInt()  
+        val gy = (ih * box[1]).toInt()  
+        val gw = (iw * box[2]).toInt()  
+        val gh = (ih * box[3]).toInt()  
+        return Rect(gx, gy, gx + gw, gy + gh)  
+    }  
 
-              private fun stripOverScan(): Boolean {
-                  val lp = subLp ?: return false
-                  if (!overlayShown) return false
-                  val r = scanRect(curW, curH)
-                  val a = Rect(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)
-                  val b = Rect(r[0], r[1], r[0] + r[2], r[1] + r[3])
-                  return Rect.intersects(a, b)
-              }
+    private fun scanRect(iw: Int, ih: Int): IntArray {  
+        if (autoMode()) {  
+            val x0 = (iw * 0.05f).toInt()  
+            val y0 = (ih * 0.55f).toInt()  
+            return intArrayOf(x0, y0, iw - 2 * x0, (ih * 0.43f).toInt())  
+        }  
+        val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)  
+        val mg = 16  
+        val x0 = (iw * sp.getFloat("ax", 0.15f)).toInt() - mg  
+        val y0 = (ih * sp.getFloat("ay", 0.80f)).toInt() - mg  
+        val w = (iw * sp.getFloat("aw", 0.70f)).toInt() + 2 * mg  
+        val h = (ih * sp.getFloat("ah", 0.17f)).toInt() + 2 * mg  
+        return intArrayOf(x0, y0, w, h)  
+    }  
 
-              private val loop = object : Runnable {
-                  override fun run() {
-                      if (!auto || editing) return
-                      if (busy && SystemClock.uptimeMillis() - busySince > 6000) {
-                          busy = false
-                          endPeek()
-                      }
-                      if (!busy) startCapture()
-                      handler.postDelayed(this, if (stripOverScan()) 1000L else 650L)
-                  }
-              }
+    private fun stripOverScan(): Boolean {  
+        val lp = subLp ?: return false  
+        if (!overlayShown) return false  
+        val r = scanRect(curW, curH)  
+        val a = Rect(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)  
+        val b = Rect(r[0], r[1], r[0] + r[2], r[1] + r[3])  
+        return Rect.intersects(a, b)  
+    }  
 
-              override fun onBind(intent: Intent?): IBinder? = null
+    private val loop = object : Runnable {  
+        override fun run() {  
+            if (!auto || editing) return  
+            if (busy && SystemClock.uptimeMillis() - busySince > 6000) {  
+                busy = false  
+                endPeek()  
+            }  
+            if (!busy) startCapture()  
+            handler.postDelayed(this, if (stripOverScan()) 1000L else 650L)  
+        }  
+    }  
 
-              override fun onCreate() {
-                  super.onCreate()
-                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-              }
+    override fun onBind(intent: Intent?): IBinder? = null  
 
-              @Suppress("DEPRECATION")
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  val act = intent?.action
-                  if (act == ACT_TOGGLE) {
-                      if (projection == null) stopSelf() else toggleAuto()
-                      return START_NOT_STICKY
-                  }
-                  if (act == ACT_EDIT) {
-                      if (projection == null) {
-                          stopSelf()
-                      } else if (editView != null) {
-                          finishEdit()
-                      } else {
-                          startEdit()
-                      }
-                      return START_NOT_STICKY
-                  }
-                  if (act == ACT_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  startAsForeground()
-                  if (intent == null) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  val code = intent.getIntExtra("code", 0)
-                  val data = intent.getParcelableExtra<Intent>("data")
-                  if (data == null) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                  projection = mpm.getMediaProjection(code, data)
-                  projection?.registerCallback(object : MediaProjection.Callback() {
-                      override fun onStop() {
-                          handler.post { stopSelf() }
-                      }
-                  }, handler)
-                  setupDisplay()
-                  addSubtitle()
-                  running = true
-                  autoOn = true
-                  handler.post(loop)
-                  return START_NOT_STICKY
-              }
+    override fun onCreate() {  
+        super.onCreate()  
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager  
+    }  
 
-              private fun buildNotification(): Notification {
-                  val fl = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                  val toggleIntent = PendingIntent.getService(this, 1,
-                      Intent(this, OverlayService::class.java).setAction(ACT_TOGGLE), fl)
-                  val stopIntent = PendingIntent.getService(this, 2,
-                      Intent(this, OverlayService::class.java).setAction(ACT_STOP), fl)
-                  val editIntent = PendingIntent.getService(this, 4,
-                      Intent(this, OverlayService::class.java).setAction(ACT_EDIT), fl)
-                  val openIntent = PendingIntent.getActivity(this, 3,
-                      Intent(this, MainActivity::class.java), fl)
-                  val toggleAction = Notification.Action.Builder(
-                      Icon.createWithResource(this, if (auto) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
-                      if (auto) "Çeviriyi Kapat" else "Çeviriyi Aç",
-                      toggleIntent).build()
-                  val editAction = Notification.Action.Builder(
-                      Icon.createWithResource(this, android.R.drawable.ic_menu_edit),
-                      "Alanı Ayarla",
-                      editIntent).build()
-                  val stopAction = Notification.Action.Builder(
-                      Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
-                      "Durdur",
-                      stopIntent).build()
-                  return Notification.Builder(this, "ceviri")
-                      .setContentTitle("__APP_NAME__")
-                      .setContentText(if (auto) "Çeviri AÇIK" else "Çeviri KAPALI")
-                      .setSmallIcon(android.R.drawable.ic_menu_search)
-                      .setOngoing(true)
-                      .setOnlyAlertOnce(true)
-                      .setContentIntent(openIntent)
-                      .addAction(toggleAction)
-                      .addAction(editAction)
-                      .addAction(stopAction)
-                      .build()
-              }
+    @Suppress("DEPRECATION")  
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {  
+        val act = intent?.action  
+        if (act == ACT_TOGGLE) {  
+            if (projection == null) stopSelf() else toggleAuto()  
+            return START_NOT_STICKY  
+        }  
+        if (act == ACT_EDIT) {  
+            if (projection == null) {  
+                stopSelf()  
+            } else if (editView != null) {  
+                finishEdit()  
+            } else {  
+                startEdit()  
+            }  
+            return START_NOT_STICKY  
+        }  
+        if (act == ACT_STOP) {  
+            stopSelf()  
+            return START_NOT_STICKY  
+        }  
+        startAsForeground()  
+        if (intent == null) {  
+            stopSelf()  
+            return START_NOT_STICKY  
+        }  
+        val code = intent.getIntExtra("code", 0)  
+        val data = intent.getParcelableExtra<Intent>("data")  
+        if (data == null) {  
+            stopSelf()  
+            return START_NOT_STICKY  
+        }  
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager  
+        projection = mpm.getMediaProjection(code, data)  
+        projection?.registerCallback(object : MediaProjection.Callback() {  
+            override fun onStop() {  
+                handler.post { stopSelf() }  
+            }  
+        }, handler)  
+        setupDisplay()  
+        addSubtitle()  
+        running = true  
+        autoOn = true  
+        handler.post(loop)  
+        return START_NOT_STICKY  
+    }  
 
-              private fun startAsForeground() {
-                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.createNotificationChannel(NotificationChannel("ceviri", "Ceviri", NotificationManager.IMPORTANCE_LOW))
-                  val n = buildNotification()
-                  if (Build.VERSION.SDK_INT >= 29) {
-                      startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-                  } else {
-                      startForeground(1, n)
-                  }
-              }
+    private fun buildNotification(): Notification {  
+        val fl = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT  
+        val toggleIntent = PendingIntent.getService(this, 1,  
+            Intent(this, OverlayService::class.java).setAction(ACT_TOGGLE), fl)  
+        val stopIntent = PendingIntent.getService(this, 2,  
+            Intent(this, OverlayService::class.java).setAction(ACT_STOP), fl)  
+        val editIntent = PendingIntent.getService(this, 4,  
+            Intent(this, OverlayService::class.java).setAction(ACT_EDIT), fl)  
+        val openIntent = PendingIntent.getActivity(this, 3,  
+            Intent(this, MainActivity::class.java), fl)  
+        val toggleAction = Notification.Action.Builder(  
+            Icon.createWithResource(this, if (auto) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),  
+            if (auto) "Çeviriyi Kapat" else "Çeviriyi Aç",  
+            toggleIntent).build()  
+        val editAction = Notification.Action.Builder(  
+            Icon.createWithResource(this, android.R.drawable.ic_menu_edit),  
+            "Alanı Ayarla",  
+            editIntent).build()  
+        val stopAction = Notification.Action.Builder(  
+            Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),  
+            "Durdur",  
+            stopIntent).build()  
+        return Notification.Builder(this, "ceviri")  
+            .setContentTitle("__APP_NAME__")  
+            .setContentText(if (auto) "Çeviri AÇIK" else "Çeviri KAPALI")  
+            .setSmallIcon(android.R.drawable.ic_menu_search)  
+            .setOngoing(true)  
+            .setOnlyAlertOnce(true)  
+            .setContentIntent(openIntent)  
+            .addAction(toggleAction)  
+            .addAction(editAction)  
+            .addAction(stopAction)  
+            .build()  
+    }  
 
-              private fun refreshNotification() {
-                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.notify(1, buildNotification())
-              }
+    private fun startAsForeground() {  
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager  
+        nm.createNotificationChannel(NotificationChannel("ceviri", "Ceviri", NotificationManager.IMPORTANCE_LOW))  
+        val n = buildNotification()  
+        if (Build.VERSION.SDK_INT >= 29) {  
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)  
+        } else {  
+            startForeground(1, n)  
+        }  
+    }  
 
-              private fun toggleAuto() {
-                  auto = !auto
-                  autoOn = auto
-                  handler.removeCallbacks(loop)
-                  capToken++
-                  busy = false
-                  lastText = ""
-                  if (auto) {
-                      if (!editing) handler.post(loop)
-                  } else {
-                      hideOverlay()
-                  }
-                  refreshNotification()
-              }
+    private fun refreshNotification() {  
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager  
+        nm.notify(1, buildNotification())  
+    }  
 
-              private fun currentFs(): Float {
-                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getFloat("fs", 1.0f)
-              }
+    private fun toggleAuto() {  
+        auto = !auto  
+        autoOn = auto  
+        handler.removeCallbacks(loop)  
+        capToken++  
+        busy = false  
+        lastText = ""  
+        if (auto) {  
+            if (!editing) handler.post(loop)  
+        } else {  
+            hideOverlay()  
+        }  
+        refreshNotification()  
+    }  
 
-              private fun fontPx(fs: Float): Float {
-                  return curH * 0.028f * fs
-              }
+    private fun currentFs(): Float {  
+        return getSharedPreferences("cfg", Context.MODE_PRIVATE).getFloat("fs", 1.0f)  
+    }  
 
-              private fun changeFont(d: Float) {
-                  val fs = (currentFs() + d).coerceIn(0.6f, 2.5f)
-                  getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putFloat("fs", fs).apply()
-                  for (s in samples) s.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(fs))
-              }
+    private fun fontPx(fs: Float): Float {  
+        return curH * 0.028f * fs  
+    }  
 
-              private fun smallBtn(label: String, action: () -> Unit): Button {
-                  val b = Button(this)
-                  b.text = label
-                  b.textSize = 13f
-                  b.minWidth = 0
-                  b.minimumWidth = 0
-                  b.minHeight = 0
-                  b.minimumHeight = 0
-                  b.setPadding(24, 8, 24, 8)
-                  b.setOnClickListener { action() }
-                  return b
-              }
+    private fun changeFont(d: Float) {  
+        val fs = (currentFs() + d).coerceIn(0.6f, 2.5f)  
+        getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putFloat("fs", fs).apply()  
+        for (s in samples) s.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(fs))  
+    }  
 
-              private fun editParams(w: Int, h: Int, x: Int, y: Int): WindowManager.LayoutParams {
-                  val lp = WindowManager.LayoutParams(
-                      w, h,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                      PixelFormat.TRANSLUCENT)
-                  lp.gravity = Gravity.TOP or Gravity.START
-                  lp.x = x
-                  lp.y = y
-                  return lp
-              }
+    private fun smallBtn(label: String, action: () -> Unit): Button {  
+        val b = Button(this)  
+        b.text = label  
+        b.textSize = 13f  
+        b.minWidth = 0  
+        b.minimumWidth = 0  
+        b.minHeight = 0  
+        b.minimumHeight = 0  
+        b.setPadding(24, 8, 24, 8)  
+        b.setOnClickListener { action() }  
+        return b  
+    }  
 
-              private fun buildFrame(lp: WindowManager.LayoutParams, color: Int, hintText: String, minW: Int, minH: Int): FrameLayout {
-                  val container = FrameLayout(this)
-                  val bg = GradientDrawable()
-                  bg.setColor(Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)))
-                  bg.setStroke(6, color)
-                  bg.cornerRadius = 12f
-                  container.background = bg
+    private fun editParams(w: Int, h: Int, x: Int, y: Int): WindowManager.LayoutParams {  
+        val lp = WindowManager.LayoutParams(  
+            w, h,  
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,  
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or  
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or  
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,  
+            PixelFormat.TRANSLUCENT)  
+        lp.gravity = Gravity.TOP or Gravity.START  
+        lp.x = x  
+        lp.y = y  
+        return lp  
+    }  
 
-                  val sample = TextView(this)
-                  sample.text = "Örnek altyazı metni"
-                  sample.setTextColor(Color.WHITE)
-                  sample.gravity = Gravity.CENTER
-                  sample.setShadowLayer(4f, 0f, 0f, Color.BLACK)
-                  sample.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(currentFs()))
-                  container.addView(sample, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.MATCH_PARENT))
-                  samples.add(sample)
+    private fun buildFrame(lp: WindowManager.LayoutParams, color: Int, hintText: String, minW: Int, minH: Int): FrameLayout {  
+        val container = FrameLayout(this)  
+        val bg = GradientDrawable()  
+        bg.setColor(Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)))  
+        bg.setStroke(6, color)  
+        bg.cornerRadius = 12f  
+        container.background = bg  
 
-                  val hint = TextView(this)
-                  hint.text = hintText
-                  hint.setTextColor(Color.WHITE)
-                  hint.textSize = 12f
-                  hint.setShadowLayer(4f, 0f, 0f, Color.BLACK)
-                  container.addView(hint, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.WRAP_CONTENT,
-                      FrameLayout.LayoutParams.WRAP_CONTENT,
-                      Gravity.BOTTOM or Gravity.START))
+        val sample = TextView(this)  
+        sample.text = "Örnek altyazı metni"  
+        sample.setTextColor(Color.WHITE)  
+        sample.gravity = Gravity.CENTER  
+        sample.setShadowLayer(4f, 0f, 0f, Color.BLACK)  
+        sample.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontPx(currentFs()))  
+        container.addView(sample, FrameLayout.LayoutParams(  
+            FrameLayout.LayoutParams.MATCH_PARENT,  
+            FrameLayout.LayoutParams.MATCH_PARENT))  
+        samples.add(sample)  
 
-                  val bar = LinearLayout(this)
-                  bar.orientation = LinearLayout.HORIZONTAL
-                  bar.addView(smallBtn("A-") { changeFont(-0.1f) })
-                  bar.addView(smallBtn("A+") { changeFont(0.1f) })
-                  bar.addView(smallBtn("TAMAM") { finishEdit() })
-                  container.addView(bar, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.WRAP_CONTENT,
-                      FrameLayout.LayoutParams.WRAP_CONTENT,
-                      Gravity.TOP or Gravity.START))
+        val hint = TextView(this)  
+        hint.text = hintText  
+        hint.setTextColor(Color.WHITE)  
+        hint.textSize = 12f  
+        hint.setShadowLayer(4f, 0f, 0f, Color.BLACK)  
+        container.addView(hint, FrameLayout.LayoutParams(  
+            FrameLayout.LayoutParams.WRAP_CONTENT,  
+            FrameLayout.LayoutParams.WRAP_CONTENT,  
+            Gravity.BOTTOM or Gravity.START))  
 
-                  val handle = View(this)
-                  val hbg = GradientDrawable()
-                  hbg.setColor(color)
-                  hbg.setStroke(4, Color.WHITE)
-                  hbg.cornerRadius = 12f
-                  handle.background = hbg
-                  container.addView(handle, FrameLayout.LayoutParams(90, 90, Gravity.BOTTOM or Gravity.END))
+        val bar = LinearLayout(this)  
+        bar.orientation = LinearLayout.HORIZONTAL  
+        bar.addView(smallBtn("A-") { changeFont(-0.1f) })  
+        bar.addView(smallBtn("A+") { changeFont(0.1f) })  
+        bar.addView(smallBtn("TAMAM") { finishEdit() })  
+        container.addView(bar, FrameLayout.LayoutParams(  
+            FrameLayout.LayoutParams.WRAP_CONTENT,  
+            FrameLayout.LayoutParams.WRAP_CONTENT,  
+            Gravity.TOP or Gravity.START))  
 
-                  var sx = 0f
-                  var sy = 0f
-                  var ox = 0
-                  var oy = 0
-                  container.setOnTouchListener { _, e ->
-                      when (e.action) {
-                          MotionEvent.ACTION_DOWN -> {
-                              sx = e.rawX
-                              sy = e.rawY
-                              ox = lp.x
-                              oy = lp.y
-                          }
-                          MotionEvent.ACTION_MOVE -> {
-                              lp.x = (ox + (e.rawX - sx).toInt()).coerceIn(0, Math.max(0, curW - lp.width))
-                              lp.y = (oy + (e.rawY - sy).toInt()).coerceIn(0, Math.max(0, curH - lp.height))
-                              wm.updateViewLayout(container, lp)
-                          }
-                      }
-                      true
-                  }
+        val handle = View(this)  
+        val hbg = GradientDrawable()  
+        hbg.setColor(color)  
+        hbg.setStroke(4, Color.WHITE)  
+        hbg.cornerRadius = 12f  
+        handle.background = hbg  
+        container.addView(handle, FrameLayout.LayoutParams(90, 90, Gravity.BOTTOM or Gravity.END))  
 
-                  var rx = 0f
-                  var ry = 0f
-                  var rw = 0
-                  var rh = 0
-                  handle.setOnTouchListener { _, e ->
-                      when (e.action) {
-                          MotionEvent.ACTION_DOWN -> {
-                              rx = e.rawX
-                              ry = e.rawY
-                              rw = lp.width
-                              rh = lp.height
-                          }
-                          MotionEvent.ACTION_MOVE -> {
-                              lp.width = (rw + (e.rawX - rx).toInt()).coerceIn(minW, Math.max(minW, curW - lp.x))
-                              lp.height = (rh + (e.rawY - ry).toInt()).coerceIn(minH, Math.max(minH, curH - lp.y))
-                              wm.updateViewLayout(container, lp)
-                          }
-                      }
-                      true
-                  }
-                  return container
-              }
+        var sx = 0f  
+        var sy = 0f  
+        var ox = 0  
+        var oy = 0  
+        container.setOnTouchListener { _, e ->  
+            when (e.action) {  
+                MotionEvent.ACTION_DOWN -> {  
+                    sx = e.rawX  
+                    sy = e.rawY  
+                    ox = lp.x  
+                    oy = lp.y  
+                }  
+                MotionEvent.ACTION_MOVE -> {  
+                    lp.x = (ox + (e.rawX - sx).toInt()).coerceIn(0, Math.max(0, curW - lp.width))  
+                    lp.y = (oy + (e.rawY - sy).toInt()).coerceIn(0, Math.max(0, curH - lp.height))  
+                    wm.updateViewLayout(container, lp)  
+                }  
+            }  
+            true  
+        }  
 
-              private fun startEdit() {
-                  if (editView != null) return
-                  editing = true
-                  handler.removeCallbacks(loop)
-                  capToken++
-                  busy = false
-                  lastText = ""
-                  hideOverlay()
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val s = screenSize()
-                  curW = s[0]
-                  curH = s[1]
-                  samples.clear()
+        var rx = 0f  
+        var ry = 0f  
+        var rw = 0  
+        var rh = 0  
+        handle.setOnTouchListener { _, e ->  
+            when (e.action) {  
+                MotionEvent.ACTION_DOWN -> {  
+                    rx = e.rawX  
+                    ry = e.rawY  
+                    rw = lp.width  
+                    rh = lp.height  
+                }  
+                MotionEvent.ACTION_MOVE -> {  
+                    lp.width = (rw + (e.rawX - rx).toInt()).coerceIn(minW, Math.max(minW, curW - lp.x))  
+                    lp.height = (rh + (e.rawY - ry).toInt()).coerceIn(minH, Math.max(minH, curH - lp.y))  
+                    wm.updateViewLayout(container, lp)  
+                }  
+            }  
+            true  
+        }  
+        return container  
+    }  
 
-                  if (autoMode()) {
-                      val pw = 560
-                      val ph = 300
-                      val lpA = editParams(pw, ph, (curW - pw) / 2, (curH * 0.5f).toInt())
-                      val panel = buildFrame(lpA, Color.rgb(255, 165, 0),
-                          "OTOMATİK MOD: çerçeve gerekmez. A-/A+ ile yazı boyutunu ayarla", 520, 300)
-                      wm.addView(panel, lpA)
-                      editView = panel
-                      editLp = lpA
-                      Toast.makeText(this, "Otomatik modda çerçeve gerekmez. Yazı boyutu için A- / A+, bitince TAMAM", Toast.LENGTH_LONG).show()
-                      return
-                  }
+    private fun startEdit() {  
+        if (editView != null) return  
+        editing = true  
+        handler.removeCallbacks(loop)  
+        capToken++  
+        busy = false  
+        lastText = ""  
+        hideOverlay()  
+        val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)  
+        val s = screenSize()  
+        curW = s[0]  
+        curH = s[1]  
+        samples.clear()  
 
-                  val w = (curW * sp.getFloat("aw", 0.70f)).toInt().coerceIn(520, curW)
-                  val h = (curH * sp.getFloat("ah", 0.17f)).toInt().coerceIn(300, curH)
-                  val x = (curW * sp.getFloat("ax", 0.15f)).toInt().coerceIn(0, Math.max(0, curW - w))
-                  val y = (curH * sp.getFloat("ay", 0.80f)).toInt().coerceIn(0, Math.max(0, curH - h))
-                  val lpB = editParams(w, h, x, y)
-                  val blue = buildFrame(lpB, Color.rgb(30, 144, 255),
-                      "MAVİ: Oyunun altyazısını bu çerçevenin içine al", 520, 300)
+        if (autoMode()) {  
+            val pw = 560  
+            val ph = 300  
+            val lpA = editParams(pw, ph, (curW - pw) / 2, (curH * 0.5f).toInt())  
+            val panel = buildFrame(lpA, Color.rgb(255, 165, 0),  
+                "OTOMATİK MOD: çerçeve gerekmez. A-/A+ ile yazı boyutunu ayarla", 520, 300)  
+            wm.addView(panel, lpA)  
+            editView = panel  
+            editLp = lpA  
+            Toast.makeText(this, "Otomatik modda çerçeve gerekmez. Yazı boyutu için A- / A+, bitince TAMAM", Toast.LENGTH_LONG).show()  
+            return  
+        }  
 
-                  val box = trBox(sp)
-                  val gw = (curW * box[2]).toInt().coerceIn(400, curW)
-                  val gh = (curH * box[3]).toInt().coerceIn(220, curH)
-                  val gx = (curW * box[0]).toInt().coerceIn(0, Math.max(0, curW - gw))
-                  val gy = (curH * box[1]).toInt().coerceIn(0, Math.max(0, curH - gh))
-                  val lpG = editParams(gw, gh, gx, gy)
-                  val green = buildFrame(lpG, Color.rgb(46, 204, 113),
-                      "YEŞİL: Çeviri yazısı burada çıkar", 400, 220)
+        val w = (curW * sp.getFloat("aw", 0.70f)).toInt().coerceIn(520, curW)  
+        val h = (curH * sp.getFloat("ah", 0.17f)).toInt().coerceIn(300, curH)  
+        val x = (curW * sp.getFloat("ax", 0.15f)).toInt().coerceIn(0, Math.max(0, curW - w))  
+        val y = (curH * sp.getFloat("ay", 0.80f)).toInt().coerceIn(0, Math.max(0, curH - h))  
+        val lpB = editParams(w, h, x, y)  
+        val blue = buildFrame(lpB, Color.rgb(30, 144, 255),  
+            "MAVİ: Oyunun altyazısını bu çerçevenin içine al", 520, 300)  
 
-                  wm.addView(blue, lpB)
-                  wm.addView(green, lpG)
-                  editView = blue
-                  editLp = lpB
-                  editView2 = green
-                  editLp2 = lpG
-                  Toast.makeText(this, "Mavi: okunacak altyazı. Yeşil: çevirinin çıkacağı yer. Bitince TAMAM'a bas", Toast.LENGTH_LONG).show()
-              }
+        val box = trBox(sp)  
+        val gw = (curW * box[2]).toInt().coerceIn(400, curW)  
+        val gh = (curH * box[3]).toInt().coerceIn(220, curH)  
+        val gx = (curW * box[0]).toInt().coerceIn(0, Math.max(0, curW - gw))  
+        val gy = (curH * box[1]).toInt().coerceIn(0, Math.max(0, curH - gh))  
+        val lpG = editParams(gw, gh, gx, gy)  
+        val green = buildFrame(lpG, Color.rgb(46, 204, 113),  
+            "YEŞİL: Çeviri yazısı burada çıkar", 400, 220)  
 
-              private fun finishEdit() {
-                  val v = editView ?: return
-                  val lb = editLp
-                  val lg = editLp2
-                  val manual = editView2 != null
-                  val s = screenSize()
-                  if (manual && s[0] > 0 && s[1] > 0) {
-                      val ed = getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                      if (lb != null) {
-                          ed.putFloat("ax", lb.x.toFloat() / s[0])
-                          ed.putFloat("ay", lb.y.toFloat() / s[1])
-                          ed.putFloat("aw", lb.width.toFloat() / s[0])
-                          ed.putFloat("ah", lb.height.toFloat() / s[1])
-                      }
-                      if (lg != null) {
-                          ed.putFloat("tx", lg.x.toFloat() / s[0])
-                          ed.putFloat("ty", lg.y.toFloat() / s[1])
-                          ed.putFloat("tw", lg.width.toFloat() / s[0])
-                          ed.putFloat("th", lg.height.toFloat() / s[1])
-                      }
-                      ed.apply()
-                  }
-                  try {
-                      wm.removeView(v)
-                  } catch (e: Exception) {
-                  }
-                  try {
-                      editView2?.let { wm.removeView(it) }
-                  } catch (e: Exception) {
-                  }
-                  editView = null
-                  editLp = null
-                  editView2 = null
-                  editLp2 = null
-                  samples.clear()
-                  editing = false
-                  lastText = ""
-                  busy = false
-                  handler.removeCallbacks(loop)
-                  if (auto) handler.post(loop)
-              }
+        wm.addView(blue, lpB)  
+        wm.addView(green, lpG)  
+        editView = blue  
+        editLp = lpB  
+        editView2 = green  
+        editLp2 = lpG  
+        Toast.makeText(this, "Mavi: okunacak altyazı. Yeşil: çevirinin çıkacağı yer. Bitince TAMAM'a bas", Toast.LENGTH_LONG).show()  
+    }  
 
-              @Suppress("DEPRECATION")
-              private fun screenSize(): IntArray {
-                  val dm = DisplayMetrics()
-                  wm.defaultDisplay.getRealMetrics(dm)
-                  dpi = dm.densityDpi
-                  return intArrayOf(dm.widthPixels, dm.heightPixels)
-              }
+    private fun finishEdit() {  
+        val v = editView ?: return  
+        val lb = editLp  
+        val lg = editLp2  
+        val manual = editView2 != null  
+        val s = screenSize()  
+        if (manual && s[0] > 0 && s[1] > 0) {  
+            val ed = getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()  
+            if (lb != null) {  
+                ed.putFloat("ax", lb.x.toFloat() / s[0])  
+                ed.putFloat("ay", lb.y.toFloat() / s[1])  
+                ed.putFloat("aw", lb.width.toFloat() / s[0])  
+                ed.putFloat("ah", lb.height.toFloat() / s[1])  
+            }  
+            if (lg != null) {  
+                ed.putFloat("tx", lg.x.toFloat() / s[0])  
+                ed.putFloat("ty", lg.y.toFloat() / s[1])  
+                ed.putFloat("tw", lg.width.toFloat() / s[0])  
+                ed.putFloat("th", lg.height.toFloat() / s[1])  
+            }  
+            ed.apply()  
+        }  
+        try {  
+            wm.removeView(v)  
+        } catch (e: Exception) {  
+        }  
+        try {  
+            editView2?.let { wm.removeView(it) }  
+        } catch (e: Exception) {  
+        }  
+        editView = null  
+        editLp = null  
+        editView2 = null  
+        editLp2 = null  
+        samples.clear()  
+        editing = false  
+        lastText = ""  
+        busy = false  
+        handler.removeCallbacks(loop)  
+        if (auto) handler.post(loop)  
+    }  
 
-              private fun makeReader(w: Int, h: Int): ImageReader {
-                  val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
-                  r.setOnImageAvailableListener({ rd ->
-                      val img = try { rd.acquireLatestImage() } catch (e: Exception) { null }
-                      if (img != null) {
-                          val old = lastImg
-                          lastImg = img
-                          try {
-                              old?.close()
-                          } catch (e: Exception) {
-                          }
-                      }
-                  }, handler)
-                  return r
-              }
+    @Suppress("DEPRECATION")  
+    private fun screenSize(): IntArray {  
+        val dm = DisplayMetrics()  
+        wm.defaultDisplay.getRealMetrics(dm)  
+        dpi = dm.densityDpi  
+        return intArrayOf(dm.widthPixels, dm.heightPixels)  
+    }  
 
-              private fun setupDisplay() {
-                  val s = screenSize()
-                  curW = s[0]
-                  curH = s[1]
-                  val r = makeReader(curW, curH)
-                  reader = r
-                  vd = projection?.createVirtualDisplay("ceviri", curW, curH, dpi,
-                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler)
-              }
+    private fun makeReader(w: Int, h: Int): ImageReader {  
+        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)  
+        r.setOnImageAvailableListener({ rd ->  
+            val img = try { rd.acquireLatestImage() } catch (e: Exception) { null }  
+            if (img != null) {  
+                val old = lastImg  
+                lastImg = img  
+                try {  
+                    old?.close()  
+                } catch (e: Exception) {  
+                }  
+            }  
+        }, handler)  
+        return r  
+    }  
 
-              private fun resetDisplay(w: Int, h: Int) {
-                  val old = reader
-                  try {
-                      lastImg?.close()
-                  } catch (e: Exception) {
-                  }
-                  lastImg = null
-                  val nr = makeReader(w, h)
-                  vd?.resize(w, h, dpi)
-                  vd?.setSurface(nr.surface)
-                  reader = nr
-                  old?.close()
-                  curW = w
-                  curH = h
-              }
+    private fun setupDisplay() {  
+        val s = screenSize()  
+        curW = s[0]  
+        curH = s[1]  
+        val r = makeReader(curW, curH)  
+        reader = r  
+        vd = projection?.createVirtualDisplay("ceviri", curW, curH, dpi,  
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler)  
+    }  
 
-              private fun addSubtitle() {
-                  val t = TextView(this)
-                  t.setTextColor(Color.WHITE)
-                  t.gravity = Gravity.CENTER
-                  t.setShadowLayer(4f, 0f, 0f, Color.BLACK)
-                  val bg = GradientDrawable()
-                  bg.setColor(Color.argb(240, 0, 0, 0))
-                  bg.cornerRadius = 16f
-                  t.background = bg
-                  t.visibility = View.GONE
-                  val lp = WindowManager.LayoutParams(
-                      1, 1,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                      PixelFormat.TRANSLUCENT)
-                  lp.gravity = Gravity.TOP or Gravity.START
-                  wm.addView(t, lp)
-                  subtitle = t
-                  subLp = lp
-              }
+    private fun resetDisplay(w: Int, h: Int) {  
+        val old = reader  
+        try {  
+            lastImg?.close()  
+        } catch (e: Exception) {  
+        }  
+        lastImg = null  
+        val nr = makeReader(w, h)  
+        vd?.resize(w, h, dpi)  
+        vd?.setSurface(nr.surface)  
+        reader = nr  
+        old?.close()  
+        curW = w  
+        curH = h  
+    }  
 
-              private fun startCapture() {
-                  busy = true
-                  busySince = SystemClock.uptimeMillis()
-                  val s = screenSize()
-                  if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])
-                  val my = ++capToken
-                  if (stripOverScan()) {
-                      peeking = true
-                      subtitle?.visibility = View.INVISIBLE
-                      handler.postDelayed({ if (my == capToken) doGrab() }, 60)
-                  } else {
-                      doGrab()
-                  }
-              }
+    private fun addSubtitle() {  
+        val t = TextView(this)  
+        t.setTextColor(Color.WHITE)  
+        t.gravity = Gravity.CENTER  
+        t.setShadowLayer(4f, 0f, 0f, Color.BLACK)  
+        val bg = GradientDrawable()  
+        bg.setColor(Color.argb(240, 0, 0, 0))  
+        bg.cornerRadius = 16f  
+        t.background = bg  
+        t.visibility = View.GONE  
+        val lp = WindowManager.LayoutParams(  
+            1, 1,  
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,  
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or  
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or  
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or  
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,  
+            PixelFormat.TRANSLUCENT)  
+        lp.gravity = Gravity.TOP or Gravity.START  
+        wm.addView(t, lp)  
+        subtitle = t  
+        subLp = lp  
+    }  
 
-              private fun doGrab() {
-                  capToken++
-                  val img = lastImg
-                  var crop: Bitmap? = null
-                  var offX = 0
-                  var offY = 0
-                  if (img != null) {
-                      try {
-                          val iw = img.width
-                          val ih = img.height
-                          val plane = img.planes[0]
-                          val rs = plane.rowStride
-                          val ps = plane.pixelStride
-                          val pad = rs - ps * iw
-                          val sr = scanRect(iw, ih)
-                          val cx0 = sr[0].coerceIn(0, iw - 60)
-                          val cy0 = sr[1].coerceIn(0, ih - 60)
-                          val cw = sr[2].coerceIn(60, iw - cx0)
-                          var chh = sr[3].coerceIn(60, ih - cy0)
-                          if (pad > 0 && cy0 + chh >= ih) chh -= 1
-                          val buf = plane.buffer
-                          buf.rewind()
-                          buf.position(cy0 * rs)
-                          val part = Bitmap.createBitmap(iw + pad / ps, chh, Bitmap.Config.ARGB_8888)
-                          part.copyPixelsFromBuffer(buf)
-                          crop = Bitmap.createBitmap(part, cx0, 0, cw, chh)
-                          part.recycle()
-                          offX = cx0
-                          offY = cy0
-                      } catch (e: Exception) {
-                          crop = null
-                      }
-                  }
-                  endPeek()
-                  val ready = crop
-                  if (ready != null) {
-                      handleFrame(ready, offX, offY)
-                  } else {
-                      busy = false
-                  }
-              }
+    private fun startCapture() {  
+        busy = true  
+        busySince = SystemClock.uptimeMillis()  
+        val s = screenSize()  
+        if (s[0] != curW || s[1] != curH) resetDisplay(s[0], s[1])  
+        val my = ++capToken  
+        if (stripOverScan()) {  
+            peeking = true  
+            subtitle?.visibility = View.INVISIBLE  
+            handler.postDelayed({ if (my == capToken) doGrab() }, 60)  
+        } else {  
+            doGrab()  
+        }  
+    }  
 
-              private fun endPeek() {
-                  if (peeking) {
-                      peeking = false
-                      if (overlayShown) subtitle?.visibility = View.VISIBLE
-                  }
-              }
+    private fun doGrab() {  
+        capToken++  
+        val img = lastImg  
+        var crop: Bitmap? = null  
+        var offX = 0  
+        var offY = 0  
+        if (img != null) {  
+            try {  
+                val iw = img.width  
+                val ih = img.height  
+                val plane = img.planes[0]  
+                val rs = plane.rowStride  
+                val ps = plane.pixelStride  
+                val pad = rs - ps * iw  
+                val sr = scanRect(iw, ih)  
+                val cx0 = sr[0].coerceIn(0, iw - 60)  
+                val cy0 = sr[1].coerceIn(0, ih - 60)  
+                val cw = sr[2].coerceIn(60, iw - cx0)  
+                var chh = sr[3].coerceIn(60, ih - cy0)  
+                if (pad > 0 && cy0 + chh >= ih) chh -= 1  
+                val buf = plane.buffer  
+                buf.rewind()  
+                buf.position(cy0 * rs)  
+                val part = Bitmap.createBitmap(iw + pad / ps, chh, Bitmap.Config.ARGB_8888)  
+                part.copyPixelsFromBuffer(buf)  
+                crop = Bitmap.createBitmap(part, cx0, 0, cw, chh)  
+                part.recycle()  
+                offX = cx0  
+                offY = cy0  
+            } catch (e: Exception) {  
+                crop = null  
+            }  
+        }  
+        endPeek()  
+        val ready = crop  
+        if (ready != null) {  
+            handleFrame(ready, offX, offY)  
+        } else {  
+            busy = false  
+        }  
+    }  
 
-              private fun hideOverlay() {
-                  overlayShown = false
-                  peeking = false
-                  shownTr = ""
-                  subtitle?.visibility = View.GONE
-              }
+    private fun endPeek() {  
+        if (peeking) {  
+            peeking = false  
+            if (overlayShown) subtitle?.visibility = View.VISIBLE  
+        }  
+    }  
 
-              private fun handleFrame(crop: Bitmap, offX: Int, offY: Int) {
-                  recognizer.process(InputImage.fromBitmap(crop, 0))
-                      .addOnSuccessListener { res ->
-                          if (!auto || editing) {
-                              busy = false
-                          } else {
-                              val now = SystemClock.uptimeMillis()
-                              val sub = pickSubtitle(res, offX, offY)
-                              if (sub == null) {
-                                  if (overlayShown) {
-                                      if (now - lastSeenAt >= 1800L) {
-                                          hideOverlay()
-                                          lastText = ""
-                                      }
-                                  } else {
-                                      lastText = ""
-                                  }
-                                  busy = false
-                              } else if (overlayShown && similar(sub.text, shownTr)) {
-                                  if (now - lastSeenAt >= 10000L) {
-                                      hideOverlay()
-                                      lastText = ""
-                                  }
-                                  busy = false
-                              } else if (similar(sub.text, lastText)) {
-                                  lastSeenAt = now
-                                  busy = false
-                              } else {
-                                  translateAndShow(sub)
-                              }
-                          }
-                      }
-                      .addOnFailureListener { busy = false }
-              }
+    private fun hideOverlay() {  
+        overlayShown = false  
+        peeking = false  
+        shownTr = ""  
+        subtitle?.visibility = View.GONE  
+    }  
 
-              private fun isOurs(text: String): Boolean {
-                  if (shownTr.isEmpty()) return false
-                  val ws = norm(text).split(' ').filter { it.length > 1 }
-                  if (ws.isEmpty()) return false
-                  val tw = norm(shownTr).split(' ').toSet()
-                  var hit = 0
-                  for (w in ws) {
-                      if (w in tw) hit++
-                  }
-                  return hit.toFloat() / ws.size >= 0.7f
-              }
+    private fun handleFrame(crop: Bitmap, offX: Int, offY: Int) {  
+        recognizer.process(InputImage.fromBitmap(crop, 0))  
+            .addOnSuccessListener { res ->  
+                if (!auto || editing) {  
+                    busy = false  
+                } else {  
+                    val now = SystemClock.uptimeMillis()  
+                    val sub = pickSubtitle(res, offX, offY)  
+                    if (sub == null) {  
+                        if (overlayShown) {  
+                            if (now - lastSeenAt >= 1800L) {  
+                                hideOverlay()  
+                                lastText = ""  
+                            }  
+                        } else {  
+                            lastText = ""  
+                        }  
+                        busy = false  
+                    } else if (overlayShown && similar(sub.text, shownTr)) {  
+                        if (now - lastSeenAt >= 10000L) {  
+                            hideOverlay()  
+                            lastText = ""  
+                        }  
+                        busy = false  
+                    } else if (similar(sub.text, lastText)) {  
+                        lastSeenAt = now  
+                        busy = false  
+                    } else {  
+                        translateAndShow(sub)  
+                    }  
+                }  
+            }  
+            .addOnFailureListener { busy = false }  
+    }  
 
-              private fun pickSubtitle(res: Text, offX: Int, offY: Int): Sub? {
-                  val ov = subLp
-                  val ovRect: Rect? = if (overlayShown && ov != null) Rect(ov.x, ov.y, ov.x + ov.width, ov.y + ov.height) else null
-                  val strict = autoMode()
-                  val lines = ArrayList<Text.Line>()
-                  for (b in res.textBlocks) {
-                      for (l in b.lines) {
-                          val r = l.boundingBox ?: continue
-                          if (ovRect != null) {
-                              val rr = Rect(r)
-                              rr.offset(offX, offY)
-                              if (Rect.intersects(rr, ovRect) && isOurs(l.text)) continue
-                          }
-                          if (l.text.trim().length < 2) continue
-                          lines.add(l)
-                      }
-                  }
-                  if (lines.isEmpty()) return null
-                  lines.sortWith(compareBy<Text.Line>({ it.boundingBox!!.top }, { it.boundingBox!!.left }))
-                  val clusters = ArrayList<ArrayList<Text.Line>>()
-                  var cur = ArrayList<Text.Line>()
-                  var curBottom = 0
-                  var curH2 = 0
-                  for (l in lines) {
-                      val r = l.boundingBox!!
-                      if (cur.isEmpty()) {
-                          cur.add(l)
-                          curBottom = r.bottom
-                          curH2 = r.height()
-                      } else if (r.top - curBottom <= curH2 * 1.2f) {
-                          cur.add(l)
-                          if (r.bottom > curBottom) curBottom = r.bottom
-                      } else {
-                          clusters.add(cur)
-                          cur = ArrayList<Text.Line>()
-                          cur.add(l)
-                          curBottom = r.bottom
-                          curH2 = r.height()
-                      }
-                  }
-                  if (cur.isNotEmpty()) clusters.add(cur)
-                  var bestSub: Sub? = null
-                  var bestLen = 0
-                  for (c in clusters) {
-                      val s = buildSub(c, offX, offY, strict)
-                      if (s != null && s.text.length > bestLen) {
-                          bestLen = s.text.length
-                          bestSub = s
-                      }
-                  }
-                  return bestSub
-              }
+    private fun isOurs(text: String): Boolean {  
+        if (shownTr.isEmpty()) return false  
+        val ws = norm(text).split(' ').filter { it.length > 1 }  
+        if (ws.isEmpty()) return false  
+        val tw = norm(shownTr).split(' ').toSet()  
+        var hit = 0  
+        for (w in ws) {  
+            if (w in tw) hit++  
+        }  
+        return hit.toFloat() / ws.size >= 0.7f  
+    }  
 
-              private fun buildSub(chosen: ArrayList<Text.Line>, offX: Int, offY: Int, strict: Boolean): Sub? {
-                  if (chosen.size > 5) return null
-                  val sb = StringBuilder()
-                  var sumH = 0
-                  val rect = Rect(chosen[0].boundingBox!!)
-                  for (l in chosen) {
-                      val r = l.boundingBox!!
-                      rect.union(r)
-                      sumH += r.height()
-                      val t = l.text.trim()
-                      if (sb.isEmpty()) {
-                          sb.append(t)
-                      } else if (sb.endsWith("-") && t.isNotEmpty() && t[0].isLowerCase()) {
-                          sb.setLength(sb.length - 1)
-                          sb.append(t)
-                      } else {
-                          sb.append(' ').append(t)
-                      }
-                  }
-                  rect.offset(offX, offY)
-                  val lineH = sumH / chosen.size
-                  if (strict) {
-                      val cx = rect.centerX()
-                      if (cx < curW * 0.28f || cx > curW * 0.72f) return null
-                      if (lineH < curH * 0.015f) return null
-                  }
-                  val text = cleanText(sb.toString())
-                  if (!looksLikeSubtitle(text, strict)) return null
-                  return Sub(text, rect, lineH)
-              }
+    private fun pickSubtitle(res: Text, offX: Int, offY: Int): Sub? {  
+        val ov = subLp  
+        val ovRect: Rect? = if (overlayShown && ov != null) Rect(ov.x, ov.y, ov.x + ov.width, ov.y + ov.height) else null  
+        val strict = autoMode()  
+        val gRect = if (!strict && overlayShown) greenRectPx(curW, curH) else null  
+        val lines = ArrayList<Text.Line>()  
+        for (b in res.textBlocks) {  
+            for (l in b.lines) {  
+                val r = l.boundingBox ?: continue  
+                val rr = Rect(r)  
+                rr.offset(offX, offY)  
+                if (ovRect != null && Rect.intersects(rr, ovRect) && isOurs(l.text)) continue  
+                if (gRect != null && Rect.intersects(rr, gRect) && (isOurs(l.text) || similar(l.text, shownTr))) continue  
+                if (l.text.trim().length < 2) continue  
+                lines.add(l)  
+            }  
+        }  
+        if (lines.isEmpty()) return null  
+        lines.sortWith(compareBy<Text.Line>({ it.boundingBox!!.top }, { it.boundingBox!!.left }))  
+        val clusters = ArrayList<ArrayList<Text.Line>>()  
+        var cur = ArrayList<Text.Line>()  
+        var curBottom = 0  
+        var curH2 = 0  
+        for (l in lines) {  
+            val r = l.boundingBox!!  
+            if (cur.isEmpty()) {  
+                cur.add(l)  
+                curBottom = r.bottom  
+                curH2 = r.height()  
+            } else if (r.top - curBottom <= curH2 * 1.2f) {  
+                cur.add(l)  
+                if (r.bottom > curBottom) curBottom = r.bottom  
+            } else {  
+                clusters.add(cur)  
+                cur = ArrayList<Text.Line>()  
+                cur.add(l)  
+                curBottom = r.bottom  
+                curH2 = r.height()  
+            }  
+        }  
+        if (cur.isNotEmpty()) clusters.add(cur)  
+        var bestSub: Sub? = null  
+        var bestLen = 0  
+        for (c in clusters) {  
+            val s = buildSub(c, offX, offY, strict)  
+            if (s != null && s.text.length > bestLen) {  
+                bestLen = s.text.length  
+                bestSub = s  
+            }  
+        }  
+        return bestSub  
+    }  
 
-              private fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {
-                  if (t.length < 4) return false
-                  var letters = 0
-                  var upper = 0
-                  var nonSpace = 0
-                  for (ch in t) {
-                      if (ch.isWhitespace()) continue
-                      nonSpace++
-                      if (ch.isLetter()) {
-                          letters++
-                          if (ch.isUpperCase()) upper++
-                      }
-                  }
-                  if (nonSpace == 0 || letters == 0) return false
-                  if (letters.toFloat() / nonSpace < 0.6f) return false
-                  if (buttonRegex.containsMatchIn(t.lowercase())) return false
-                  if (strict) {
-                      val wc = t.split(' ').filter { it.isNotEmpty() }.size
-                      if (wc < 3) return false
-                      if (upper.toFloat() / letters > 0.9f && wc < 7) return false
-                  }
-                  return true
-              }
+    private fun buildSub(chosen: ArrayList<Text.Line>, offX: Int, offY: Int, strict: Boolean): Sub? {  
+        if (chosen.size > 5) return null  
+        val sb = StringBuilder()  
+        var sumH = 0  
+        val rect = Rect(chosen[0].boundingBox!!)  
+        for (l in chosen) {  
+            val r = l.boundingBox!!  
+            rect.union(r)  
+            sumH += r.height()  
+            val t = l.text.trim()  
+            if (sb.isEmpty()) {  
+                sb.append(t)  
+            } else if (sb.endsWith("-") && t.isNotEmpty() && t[0].isLowerCase()) {  
+                sb.setLength(sb.length - 1)  
+                sb.append(t)  
+            } else {  
+                sb.append(' ').append(t)  
+            }  
+        }  
+        rect.offset(offX, offY)  
+        val lineH = sumH / chosen.size  
+        if (strict) {  
+            val cx = rect.centerX()  
+            if (cx < curW * 0.28f || cx > curW * 0.72f) return null  
+            if (lineH < curH * 0.015f) return null  
+        }  
+        val text = cleanText(sb.toString())  
+        if (!looksLikeSubtitle(text, strict)) return null  
+        return Sub(text, rect, lineH)  
+    }  
 
-              private fun looksEnglish(t: String): Boolean {
-                  var n = 0
-                  for (w in t.lowercase().split(Regex("[^a-z']+"))) {
-                      if (w.isNotEmpty() && w in enWords) n++
-                  }
-                  return n >= 2
-              }
+    private fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {  
+        if (t.length < 4) return false  
+        var letters = 0  
+        var upper = 0  
+        var nonSpace = 0  
+        for (ch in t) {  
+            if (ch.isWhitespace()) continue  
+            nonSpace++  
+            if (ch.isLetter()) {  
+                letters++  
+                if (ch.isUpperCase()) upper++  
+            }  
+        }  
+        if (nonSpace == 0 || letters == 0) return false  
+        if (letters.toFloat() / nonSpace < 0.6f) return false  
+        if (buttonRegex.containsMatchIn(t.lowercase())) return false  
+        if (strict) {  
+            val wc = t.split(' ').filter { it.isNotEmpty() }.size  
+            if (wc < 3) return false  
+            if (upper.toFloat() / letters > 0.9f && wc < 7) return false  
+        }  
+        return true  
+    }  
 
-              private fun cleanText(s: String): String {
-                  var t = s.replace("|", "I")
-                  t = t.replace(Regex("\\s+"), " ").trim()
-                  t = t.replace(Regex("\\s+([,.!?;:])"), "\$1")
-                  if (looksEnglish(t)) {
-                      t = t.replace(Regex("\\bl(?=['\u2019](m|ll|ve|d|s)\\b)"), "I")
-                      t = t.replace(Regex("\\bl\\b"), "I")
-                      t = t.replace(Regex("\\bl([tnsf])\\b")) { m -> "I" + m.groupValues[1] }
-                  }
-                  return t
-              }
+    private fun looksEnglish(t: String): Boolean {  
+        var n = 0  
+        for (w in t.lowercase().split(Regex("[^a-z']+"))) {  
+            if (w.isNotEmpty() && w in enWords) n++  
+        }  
+        return n >= 2  
+    }  
 
-              private fun norm(s: String): String {
-                  val sb = StringBuilder()
-                  var lastSpace = true
-                  for (ch in s.lowercase()) {
-                      if (ch.isLetterOrDigit()) {
-                          sb.append(ch)
-                          lastSpace = false
-                      } else if (!lastSpace) {
-                          sb.append(' ')
-                          lastSpace = true
-                      }
-                  }
-                  return sb.toString().trim()
-              }
+    private fun cleanText(s: String): String {  
+        var t = s.replace("|", "I")  
+        t = t.replace(Regex("\\s+"), " ").trim()  
+        t = t.replace(Regex("\\s+([,.!?;:])"), "\$1")  
+        if (looksEnglish(t)) {  
+            t = t.replace(Regex("\\bl(?=['\u2019](m|ll|ve|d|s)\\b)"), "I")  
+            t = t.replace(Regex("\\bl\\b"), "I")  
+            t = t.replace(Regex("\\bl([tnsf])\\b")) { m -> "I" + m.groupValues[1] }  
+        }  
+        return t  
+    }  
 
-              private fun similar(a: String, b: String): Boolean {
-                  if (a.isEmpty() || b.isEmpty()) return false
-                  val x = norm(a)
-                  val y = norm(b)
-                  if (x.isEmpty() || y.isEmpty()) return false
-                  if (x == y) return true
-                  val mx = Math.max(x.length, y.length)
-                  if (Math.abs(x.length - y.length) * 5 > mx) return false
-                  var prev = IntArray(y.length + 1) { it }
-                  var cur = IntArray(y.length + 1)
-                  for (i in 1..x.length) {
-                      cur[0] = i
-                      for (j in 1..y.length) {
-                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
-                          cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
-                      }
-                      val tmp = prev
-                      prev = cur
-                      cur = tmp
-                  }
-                  val d = prev[y.length]
-                  return 1f - d.toFloat() / mx >= 0.82f
-              }
+    private fun norm(s: String): String {  
+        val sb = StringBuilder()  
+        var lastSpace = true  
+        for (ch in s.lowercase()) {  
+            if (ch.isLetterOrDigit()) {  
+                sb.append(ch)  
+                lastSpace = false  
+            } else if (!lastSpace) {  
+                sb.append(' ')  
+                lastSpace = true  
+            }  
+        }  
+        return sb.toString().trim()  
+    }  
 
-              private fun googleTranslate(text: String): String? {
-                  val q = java.net.URLEncoder.encode(text, "UTF-8")
-                  val url = java.net.URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=" + q)
-                  val c = url.openConnection() as java.net.HttpURLConnection
-                  c.connectTimeout = 4000
-                  c.readTimeout = 4000
-                  c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                  try {
-                      if (c.responseCode != 200) return null
-                      val body = c.inputStream.bufferedReader().use { it.readText() }
-                      val arr = org.json.JSONArray(body)
-                      val segs = arr.getJSONArray(0)
-                      val sb = StringBuilder()
-                      for (i in 0 until segs.length()) {
-                          val seg = segs.optJSONArray(i) ?: continue
-                          sb.append(seg.optString(0, ""))
-                      }
-                      val detected = arr.optString(2, "")
-                      if (detected == "tr") return ""
-                      val r = sb.toString().trim()
-                      return if (r.isEmpty()) null else r
-                  } finally {
-                      c.disconnect()
-                  }
-              }
+    private fun similar(a: String, b: String): Boolean {  
+        if (a.isEmpty() || b.isEmpty()) return false  
+        val x = norm(a)  
+        val y = norm(b)  
+        if (x.isEmpty() || y.isEmpty()) return false  
+        if (x == y) return true  
+        val mx = Math.max(x.length, y.length)  
+        if (Math.abs(x.length - y.length) * 5 > mx) return false  
+        var prev = IntArray(y.length + 1) { it }  
+        var cur = IntArray(y.length + 1)  
+        for (i in 1..x.length) {  
+            cur[0] = i  
+            for (j in 1..y.length) {  
+                val cost = if (x[i - 1] == y[j - 1]) 0 else 1  
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)  
+            }  
+            val tmp = prev  
+            prev = cur  
+            cur = tmp  
+        }  
+        val d = prev[y.length]  
+        return 1f - d.toFloat() / mx >= 0.82f  
+    }  
 
-              private fun translateAndShow(sub: Sub) {
-                  val cached = cache[sub.text]
-                  if (cached != null) {
-                      render(sub, cached, "online")
-                      return
-                  }
-                  net.execute {
-                      var o: String? = null
-                      for (i in 0 until 2) {
-                          if (o == null) {
-                              o = try { googleTranslate(sub.text) } catch (e: Exception) { null }
-                          }
-                      }
-                      val out = o
-                      handler.post {
-                          if (!auto || editing) {
-                              busy = false
-                          } else if (out == null) {
-                              offlineTranslate(sub)
-                          } else if (out.isEmpty()) {
-                              if (!overlayShown) lastText = sub.text
-                              busy = false
-                          } else {
-                              if (cache.size > 200) cache.clear()
-                              cache[sub.text] = out
-                              render(sub, out, "online")
-                          }
-                      }
-                  }
-              }
+    private fun googleTranslate(text: String): String? {  
+        val q = java.net.URLEncoder.encode(text, "UTF-8")  
+        val url = java.net.URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=" + q)  
+        val c = url.openConnection() as java.net.HttpURLConnection  
+        c.connectTimeout = 4000  
+        c.readTimeout = 4000  
+        c.setRequestProperty("User-Agent", "Mozilla/5.0")  
+        try {  
+            if (c.responseCode != 200) return null  
+            val body = c.inputStream.bufferedReader().use { it.readText() }  
+            val arr = org.json.JSONArray(body)  
+            val segs = arr.getJSONArray(0)  
+            val sb = StringBuilder()  
+            for (i in 0 until segs.length()) {  
+                val seg = segs.optJSONArray(i) ?: continue  
+                sb.append(seg.optString(0, ""))  
+            }  
+            val detected = arr.optString(2, "")  
+            if (detected == "tr") return ""  
+            val r = sb.toString().trim()  
+            return if (r.isEmpty()) null else r  
+        } finally {  
+            c.disconnect()  
+        }  
+    }  
 
-              private fun offlineTranslate(sub: Sub) {
-                  LanguageIdentification.getClient().identifyLanguage(sub.text)
-                      .addOnSuccessListener { code ->
-                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
-                          if (src == null || src == TranslateLanguage.TURKISH) {
-                              if (!overlayShown) lastText = sub.text
-                              busy = false
-                              return@addOnSuccessListener
-                          }
-                          val tr = translators.getOrPut(src) {
-                              Translation.getClient(
-                                  TranslatorOptions.Builder()
-                                      .setSourceLanguage(src)
-                                      .setTargetLanguage(TranslateLanguage.TURKISH)
-                                      .build())
-                          }
-                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                              .addOnSuccessListener {
-                                  tr.translate(sub.text)
-                                      .addOnSuccessListener { out -> render(sub, out, "offline") }
-                                      .addOnFailureListener { busy = false }
-                              }
-                              .addOnFailureListener { busy = false }
-                      }
-                      .addOnFailureListener { busy = false }
-              }
+    private fun translateAndShow(sub: Sub) {  
+        val cached = cache[sub.text]  
+        if (cached != null) {  
+            render(sub, cached, "online")  
+            return  
+        }  
+        net.execute {  
+            var o: String? = null  
+            for (i in 0 until 2) {  
+                if (o == null) {  
+                    o = try { googleTranslate(sub.text) } catch (e: Exception) { null }  
+                }  
+            }  
+            val out = o  
+            handler.post {  
+                if (!auto || editing) {  
+                    busy = false  
+                } else if (out == null) {  
+                    offlineTranslate(sub)  
+                } else if (out.isEmpty()) {  
+                    if (!overlayShown) lastText = sub.text  
+                    busy = false  
+                } else {  
+                    if (cache.size > 200) cache.clear()  
+                    cache[sub.text] = out  
+                    render(sub, out, "online")  
+                }  
+            }  
+        }  
+    }  
 
-              private fun render(sub: Sub, text: String, tag: String) {
-                  val t = subtitle
-                  val lp = subLp
-                  if (!auto || editing || t == null || lp == null) {
-                      busy = false
-                      return
-                  }
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-                  val isAuto = autoMode()
-                  val dbg = sp.getInt("dbg", 0) == 1
-                  val px: Float = if (isAuto) {
-                      (sub.lineH * 0.85f * currentFs()).coerceIn(curH * 0.02f, curH * 0.06f)
-                  } else {
-                      fontPx(currentFs())
-                  }
-                  val pad = (px * 0.5f).toInt().coerceAtLeast(12)
-                  t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
-                  t.setPadding(pad * 2, pad, pad * 2, pad)
-                  val shown = if (dbg) "[" + tag + "] " + sub.text + "\n" + text else text
-                  t.text = shown
-                  val maxW = (curW * 0.94f).toInt()
-                  val limitW: Int
-                  val cx: Int
-                  var centerY = 0
-                  var minW = 0
-                  var minH = 0
-                  if (isAuto) {
-                      limitW = maxW
-                      cx = sub.rect.centerX()
-                      minW = Math.min(maxW, sub.rect.width() + pad * 2)
-                      minH = sub.rect.height() + pad * 2
-                  } else {
-                      val box = trBox(sp)
-                      val bw = (curW * box[2]).toInt()
-                      limitW = bw.coerceIn(300, maxW)
-                      cx = (curW * box[0]).toInt() + bw / 2
-                      centerY = (curH * box[1]).toInt() + (curH * box[3]).toInt() / 2
-                  }
-                  t.measure(
-                      View.MeasureSpec.makeMeasureSpec(limitW, View.MeasureSpec.AT_MOST),
-                      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                  var w = t.measuredWidth
-                  val lay = t.layout
-                  if (lay != null && lay.lineCount > 0) {
-                      var mx = 0f
-                      for (i in 0 until lay.lineCount) {
-                          mx = Math.max(mx, lay.getLineWidth(i))
-                      }
-                      w = Math.min(limitW, Math.ceil(mx.toDouble()).toInt() + t.paddingLeft + t.paddingRight + 2)
-                  }
-                  if (w < minW) w = minW
-                  t.measure(
-                      View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                  val h = Math.max(t.measuredHeight, minH)
-                  var top: Int
-                  if (isAuto) {
-                      var bottom = sub.rect.bottom + pad
-                      if (bottom > curH) bottom = curH
-                      top = bottom - h
-                  } else {
-                      top = centerY - h / 2
-                  }
-                  if (top > curH - h) top = curH - h
-                  if (top < 0) top = 0
-                  var x = cx - w / 2
-                  if (x + w > curW) x = curW - w
-                  if (x < 0) x = 0
-                  lp.width = w
-                  lp.height = h
-                  lp.x = x
-                  lp.y = top
-                  wm.updateViewLayout(t, lp)
-                  t.visibility = View.VISIBLE
-                  overlayShown = true
-                  peeking = false
-                  lastText = sub.text
-                  shownTr = shown
-                  lastSeenAt = SystemClock.uptimeMillis()
-                  busy = false
-              }
+    private fun offlineTranslate(sub: Sub) {  
+        LanguageIdentification.getClient().identifyLanguage(sub.text)  
+            .addOnSuccessListener { code ->  
+                val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)  
+                if (src == null || src == TranslateLanguage.TURKISH) {  
+                    if (!overlayShown) lastText = sub.text  
+                    busy = false  
+                    return@addOnSuccessListener  
+                }  
+                val tr = translators.getOrPut(src) {  
+                    Translation.getClient(  
+                        TranslatorOptions.Builder()  
+                            .setSourceLanguage(src)  
+                            .setTargetLanguage(TranslateLanguage.TURKISH)  
+                            .build())  
+                }  
+                tr.downloadModelIfNeeded(DownloadConditions.Builder().build())  
+                    .addOnSuccessListener {  
+                        tr.translate(sub.text)  
+                            .addOnSuccessListener { out -> render(sub, out, "offline") }  
+                            .addOnFailureListener { busy = false }  
+                    }  
+                    .addOnFailureListener { busy = false }  
+            }  
+            .addOnFailureListener { busy = false }  
+    }  
 
-              override fun onDestroy() {
-                  running = false
-                  autoOn = false
-                  try {
-                      auto = false
-                      handler.removeCallbacksAndMessages(null)
-                      subtitle?.let { wm.removeView(it) }
-                      editView?.let { wm.removeView(it) }
-                      editView2?.let { wm.removeView(it) }
-                      lastImg?.close()
-                      vd?.release()
-                      reader?.close()
-                      projection?.stop()
-                      for (t in translators.values) t.close()
-                      recognizer.close()
-                      net.shutdownNow()
-                  } catch (e: Exception) {
-                  }
-                  super.onDestroy()
-              }
-          }
-          EOF
+    private fun render(sub: Sub, text: String, tag: String) {  
+        val t = subtitle  
+        val lp = subLp  
+        if (!auto || editing || t == null || lp == null) {  
+            busy = false  
+            return  
+        }  
+        val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)  
+        val isAuto = autoMode()  
+        val bg = t.background as? GradientDrawable  
+        bg?.setColor(if (isAuto) Color.argb(240, 0, 0, 0) else Color.argb(255, 0, 0, 0))  
+        val dbg = sp.getInt("dbg", 0) == 1  
+        val px: Float = if (isAuto) {  
+            (sub.lineH * 0.85f * currentFs()).coerceIn(curH * 0.02f, curH * 0.06f)  
+        } else {  
+            fontPx(currentFs())  
+        }  
+        val pad = (px * 0.5f).toInt().coerceAtLeast(12)  
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)  
+        t.setPadding(pad * 2, pad, pad * 2, pad)  
+        val shown = if (dbg) "[" + tag + "] " + sub.text + "\n" + text else text  
+        t.text = shown  
+        val maxW = (curW * 0.94f).toInt()  
+        val limitW: Int  
+        val cx: Int  
+        var centerY = 0  
+        var minW = 0  
+        var minH = 0  
+        if (isAuto) {  
+            limitW = maxW  
+            cx = sub.rect.centerX()  
+            minW = Math.min(maxW, sub.rect.width() + pad * 2)  
+            minH = sub.rect.height() + pad * 2  
+        } else {  
+            val box = trBox(sp)  
+            val bw = (curW * box[2]).toInt()  
+            limitW = bw.coerceIn(300, maxW)  
+            cx = (curW * box[0]).toInt() + bw / 2  
+            centerY = (curH * box[1]).toInt() + (curH * box[3]).toInt() / 2  
+        }  
+        t.measure(  
+            View.MeasureSpec.makeMeasureSpec(limitW, View.MeasureSpec.AT_MOST),  
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))  
+        var w = t.measuredWidth  
+        val lay = t.layout  
+        if (lay != null && lay.lineCount > 0) {  
+            var mx = 0f  
+            for (i in 0 until lay.lineCount) {  
+                mx = Math.max(mx, lay.getLineWidth(i))  
+            }  
+            w = Math.min(limitW, Math.ceil(mx.toDouble()).toInt() + t.paddingLeft + t.paddingRight + 2)  
+        }  
+        if (w < minW) w = minW  
+        t.measure(  
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),  
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))  
+        val h = Math.max(t.measuredHeight, minH)  
+        var top: Int  
+        if (isAuto) {  
+            var bottom = sub.rect.bottom + pad  
+            if (bottom > curH) bottom = curH  
+            top = bottom - h  
+        } else {  
+            top = centerY - h / 2  
+        }  
+        if (top > curH - h) top = curH - h  
+        if (top < 0) top = 0  
+        var x = cx - w / 2  
+        if (x + w > curW) x = curW - w  
+        if (x < 0) x = 0  
+        lp.width = w  
+        lp.height = h  
+        lp.x = x  
+        lp.y = top  
+        wm.updateViewLayout(t, lp)  
+        t.visibility = View.VISIBLE  
+        overlayShown = true  
+        peeking = false  
+        lastText = sub.text  
+        shownTr = shown  
+        lastSeenAt = SystemClock.uptimeMillis()  
+        busy = false  
+    }  
+
+    override fun onDestroy() {  
+        running = false  
+        autoOn = false  
+        try {  
+            auto = false  
+            handler.removeCallbacksAndMessages(null)  
+            subtitle?.let { wm.removeView(it) }  
+            editView?.let { wm.removeView(it) }  
+            editView2?.let { wm.removeView(it) }  
+            lastImg?.close()  
+            vd?.release()  
+            reader?.close()  
+            projection?.stop()  
+            for (t in translators.values) t.close()  
+            recognizer.close()  
+            net.shutdownNow()  
+        } catch (e: Exception) {  
+        }  
+        super.onDestroy()  
+    }  
+}  
+EOF
       - name: Adi uygula
         run: |
-          sed -i "s/__APP_ID__/${APP_ID}/g" app/build.gradle.kts
-          sed -i "s/__APP_NAME__/${APP_NAME}/g" app/src/main/AndroidManifest.xml app/src/main/java/com/ceviri/altyazi/MainActivity.kt app/src/main/java/com/ceviri/altyazi/OverlayService.kt
+          sed -i "s/__APP_ID__/${APP_ID}/g" app/build.gradle.kts  
+          sed -i "s/__APP_NAME__/${APP_NAME}/g" app/src/main/AndroidManifest.xml app/src/main/java/com/ceviri/altyazi/MainActivity.kt app/src/main/java/com/ceviri/altyazi/OverlayService.kt  
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
