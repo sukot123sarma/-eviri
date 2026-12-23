@@ -1080,3 +1080,4 @@ jobs:
         with:
           name: ${{ env.APK_NAME }}
           path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
+run-name: serah
