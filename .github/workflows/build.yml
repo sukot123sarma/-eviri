@@ -57,8 +57,8 @@ jobs:
                   applicationId = "__APP_ID__"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 12
-                  versionName = "2.1"
+                  versionCode = 13
+                  versionName = "2.2"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -72,6 +72,11 @@ jobs:
               implementation("com.google.mlkit:text-recognition:16.0.0")
               implementation("com.google.mlkit:translate:17.0.3")
               implementation("com.google.mlkit:language-id:17.0.5")
+              implementation("androidx.activity:activity-ktx:1.8.2")
+              implementation("androidx.camera:camera-core:1.3.4")
+              implementation("androidx.camera:camera-camera2:1.3.4")
+              implementation("androidx.camera:camera-lifecycle:1.3.4")
+              implementation("androidx.camera:camera-view:1.3.4")
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -82,6 +87,8 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
               <application
                   android:label="__APP_NAME__"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -95,6 +102,10 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
+                  <activity
+                      android:name=".CameraActivity"
+                      android:exported="false"
+                      android:screenOrientation="sensorLandscape"/>
                   <service
                       android:name=".OverlayService"
                       android:exported="false"
@@ -149,7 +160,7 @@ jobs:
                   layout.setPadding(60, 60, 60, 60)
 
                   val info = TextView(this)
-                  info.text = "__APP_NAME__\n\n1) Başlat'a bas, izinleri ver, oyuna geç.\n2) OTOMATİK modda çerçeve ayarlamana gerek yok, altyazıyı kendisi bulur. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan.\n3) SABİT modda: Altyazı Alanını Ayarla'ya bas, MAVİ çerçeveyi oyunun altyazısının üstüne, YEŞİL çerçeveyi çevirinin çıkacağı yere getir.\n4) Çeviriyi bildirim çubuğundan ya da buradan açıp kapat."
+                  info.text = "__APP_NAME__\n\nEKRAN MODU (tablette oynayan oyun): Başlat'a bas, izinleri ver, oyuna geç. OTOMATİK modda çerçeve ayarlamana gerek yok. Yazı boyutu için Altyazı Alanını Ayarla'daki A- / A+ düğmelerini kullan. SABİT modda mavi çerçeveyi altyazının üstüne, yeşil çerçeveyi çevirinin çıkacağı yere getir.\n\nKAMERA MODU (TV'deki oyun): Kamera Modu'na bas, tableti TV'deki altyazıya tut."
                   info.textSize = 20f
                   info.gravity = Gravity.CENTER
 
@@ -160,8 +171,14 @@ jobs:
                   status = st
 
                   val start = Button(this)
-                  start.text = "Başlat"
+                  start.text = "Başlat (ekran modu)"
                   start.setOnClickListener { begin() }
+
+                  val cam = Button(this)
+                  cam.text = "Kamera Modu (TV'deki altyazıyı kameradan çevir)"
+                  cam.setOnClickListener {
+                      startActivity(Intent(this, CameraActivity::class.java))
+                  }
 
                   val edit = Button(this)
                   edit.text = "Altyazı Alanını Ayarla"
@@ -230,6 +247,7 @@ jobs:
 
                   layout.addView(info)
                   layout.addView(st)
+                  layout.addView(cam)
                   layout.addView(start)
                   layout.addView(edit)
                   layout.addView(modeBtn)
@@ -255,7 +273,7 @@ jobs:
               private fun refreshUi() {
                   val run = OverlayService.running
                   val on = OverlayService.autoOn
-                  status?.text = if (!run) "Durum: Çalışmıyor" else if (on) "Durum: Çeviri AÇIK" else "Durum: Çeviri KAPALI"
+                  status?.text = if (!run) "Ekran modu: Çalışmıyor" else if (on) "Ekran modu: Çeviri AÇIK" else "Ekran modu: Çeviri KAPALI"
                   toggleBtn?.text = if (run && on) "Çeviriyi Kapat" else "Çeviriyi Aç"
               }
 
@@ -296,6 +314,235 @@ jobs:
                       startForegroundService(i)
                       moveTaskToBack(true)
                   }
+              }
+          }
+          EOF
+      - name: Tx (ortak ceviri kodu)
+        run: |
+          cat > app/src/main/java/com/ceviri/altyazi/Tx.kt <<'EOF'
+          package com.ceviri.altyazi
+
+          import android.content.Context
+          import com.google.mlkit.common.model.DownloadConditions
+          import com.google.mlkit.nl.languageid.LanguageIdentification
+          import com.google.mlkit.nl.translate.TranslateLanguage
+          import com.google.mlkit.nl.translate.Translation
+          import com.google.mlkit.nl.translate.Translator
+          import com.google.mlkit.nl.translate.TranslatorOptions
+          import java.util.concurrent.ConcurrentHashMap
+
+          object Tx {
+              private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
+              private val labelRe = Regex("^([A-Za-z][A-Za-z0-9 .'\\-]{0,24}:\\s*)?(.*)\$", RegexOption.DOT_MATCHES_ALL)
+              private val ocrSplitRe = Regex("\\b[Il](always|am|was|will|would|can|could|have|had|do|did|just|think|know|see|need|want|got|get|love|hope)\\b")
+              private val tokenNames = arrayOf("Xyloza", "Xylozb", "Xylozc", "Xylozd", "Xyloze", "Xylozf", "Xylozg", "Xylozh")
+              private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i", "sorry", "please", "thanks", "thank", "just", "know", "going", "here", "there", "from", "about", "don't", "didn't", "can't", "i'm", "i'll", "i've", "i'd", "let's", "want", "need", "oh", "hey", "were", "been", "will", "would", "could", "should", "them", "their", "has", "ran", "away", "always", "said", "right", "wrong", "back", "down", "when", "how", "who", "why", "if", "did", "get", "got", "my", "him", "her", "be", "at")
+              private val cache = ConcurrentHashMap<String, String>()
+              private val translators = HashMap<String, Translator>()
+
+              fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {
+                  if (t.length < 4) return false
+                  var letters = 0
+                  var upper = 0
+                  var nonSpace = 0
+                  for (ch in t) {
+                      if (ch.isWhitespace()) continue
+                      nonSpace++
+                      if (ch.isLetter()) {
+                          letters++
+                          if (ch.isUpperCase()) upper++
+                      }
+                  }
+                  if (nonSpace == 0 || letters == 0) return false
+                  if (letters.toFloat() / nonSpace < 0.6f) return false
+                  if (buttonRegex.containsMatchIn(t.lowercase())) return false
+                  if (strict) {
+                      val wc = t.split(' ').filter { it.isNotEmpty() }.size
+                      if (wc < 3) return false
+                      if (upper.toFloat() / letters > 0.9f && wc < 7) return false
+                  }
+                  return true
+              }
+
+              private fun looksEnglish(t: String): Boolean {
+                  var n = 0
+                  for (w in t.lowercase().split(Regex("[^a-z']+"))) {
+                      if (w.isNotEmpty() && w in enWords) n++
+                  }
+                  return n >= 2
+              }
+
+              fun cleanText(s: String): String {
+                  var t = s.replace("|", "I")
+                  t = t.replace(Regex("\\s+"), " ").trim()
+                  t = t.replace(Regex("\\s+([,.!?;:])"), "\$1")
+                  if (looksEnglish(t)) {
+                      t = t.replace(Regex("\\bl(?=['\u2019](m|ll|ve|d|s)\\b)"), "I")
+                      t = t.replace(Regex("\\bl\\b"), "I")
+                      t = t.replace(Regex("\\bl([tnsf])\\b")) { m -> "I" + m.groupValues[1] }
+                      t = t.replace(Regex("\\bIl\\b"), "I")
+                      t = ocrSplitRe.replace(t) { m -> "I " + m.groupValues[1] }
+                  }
+                  return t
+              }
+
+              fun fixIdioms(t: String): String {
+                  val m = labelRe.find(t) ?: return t
+                  val label = m.groupValues[1]
+                  var body = m.groupValues[2]
+                  val ic = RegexOption.IGNORE_CASE
+                  body = Regex("^asking for a friend\\b", ic).replace(body, "I'm asking for a friend of mine")
+                  body = Regex("^sorry\\s+(for|about|that|i|i'm)\\b", ic).replace(body) { r -> "I'm sorry " + r.groupValues[1] }
+                  body = Regex("^sorry(?=[,.!?]|\$)", ic).replace(body, "I'm sorry")
+                  body = Regex("^hope\\s+(you|we|i|he|she|they|it|this|that|so|everything|everyone)\\b", ic).replace(body) { r -> "I hope " + r.groupValues[1] }
+                  body = Regex("^(gotta|gonna|wanna)\\b", ic).replace(body) { r -> "I " + r.groupValues[1] }
+                  return label + body
+              }
+
+              fun glossary(ctx: Context): List<Pair<String, String>> {
+                  val raw = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE).getString("gl", "") ?: ""
+                  val out = ArrayList<Pair<String, String>>()
+                  for (ln in raw.split("\n")) {
+                      val i = ln.indexOf('=')
+                      if (i > 0) {
+                          val a = ln.substring(0, i).trim()
+                          val b = ln.substring(i + 1).trim()
+                          if (a.isNotEmpty() && b.isNotEmpty()) out.add(Pair(a, b))
+                      }
+                  }
+                  return out
+              }
+
+              fun norm(s: String): String {
+                  val sb = StringBuilder()
+                  var lastSpace = true
+                  for (ch in s.lowercase()) {
+                      if (ch.isLetterOrDigit()) {
+                          sb.append(ch)
+                          lastSpace = false
+                      } else if (!lastSpace) {
+                          sb.append(' ')
+                          lastSpace = true
+                      }
+                  }
+                  return sb.toString().trim()
+              }
+
+              fun similar(a: String, b: String): Boolean {
+                  if (a.isEmpty() || b.isEmpty()) return false
+                  val x = norm(a)
+                  val y = norm(b)
+                  if (x.isEmpty() || y.isEmpty()) return false
+                  if (x == y) return true
+                  val mx = Math.max(x.length, y.length)
+                  if (Math.abs(x.length - y.length) * 5 > mx) return false
+                  var prev = IntArray(y.length + 1) { it }
+                  var cur = IntArray(y.length + 1)
+                  for (i in 1..x.length) {
+                      cur[0] = i
+                      for (j in 1..y.length) {
+                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
+                          cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                      }
+                      val tmp = prev
+                      prev = cur
+                      cur = tmp
+                  }
+                  val d = prev[y.length]
+                  return 1f - d.toFloat() / mx >= 0.82f
+              }
+
+              private fun googleTranslate(text: String): String? {
+                  val q = java.net.URLEncoder.encode(text, "UTF-8")
+                  val url = java.net.URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=" + q)
+                  val c = url.openConnection() as java.net.HttpURLConnection
+                  c.connectTimeout = 4000
+                  c.readTimeout = 4000
+                  c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                  try {
+                      if (c.responseCode != 200) return null
+                      val body = c.inputStream.bufferedReader().use { it.readText() }
+                      val arr = org.json.JSONArray(body)
+                      val segs = arr.getJSONArray(0)
+                      val sb = StringBuilder()
+                      for (i in 0 until segs.length()) {
+                          val seg = segs.optJSONArray(i) ?: continue
+                          sb.append(seg.optString(0, ""))
+                      }
+                      val detected = arr.optString(2, "")
+                      if (detected == "tr") return ""
+                      val r = sb.toString().trim()
+                      return if (r.isEmpty()) null else r
+                  } finally {
+                      c.disconnect()
+                  }
+              }
+
+              fun online(ctx: Context, text: String): String? {
+                  val gl = glossary(ctx)
+                  val ck = text + "#" + gl.hashCode()
+                  val cached = cache[ck]
+                  if (cached != null) return cached
+                  var req = fixIdioms(text)
+                  val toks = ArrayList<Pair<String, String>>()
+                  var n = 0
+                  for (g in gl) {
+                      if (n >= tokenNames.size) break
+                      val re = Regex("\\b" + Regex.escape(g.first) + "\\b", RegexOption.IGNORE_CASE)
+                      if (re.containsMatchIn(req)) {
+                          val tok = tokenNames[n]
+                          req = re.replace(req, tok)
+                          toks.add(Pair(tok, g.second))
+                          n++
+                      }
+                  }
+                  var o: String? = null
+                  for (i in 0 until 2) {
+                      if (o == null) {
+                          o = try { googleTranslate(req) } catch (e: Exception) { null }
+                      }
+                  }
+                  var res: String? = o
+                  if (res != null && res.isNotEmpty()) {
+                      var s2: String = res
+                      for (k in toks) {
+                          s2 = Regex(k.first + "(['\u2019]\\w+)?").replace(s2, Regex.escapeReplacement(k.second))
+                      }
+                      res = s2
+                  }
+                  val fin = res
+                  if (fin != null && fin.isNotEmpty()) {
+                      if (cache.size > 300) cache.clear()
+                      cache[ck] = fin
+                  }
+                  return fin
+              }
+
+              fun offline(text: String, cb: (String?) -> Unit) {
+                  val req = fixIdioms(text)
+                  LanguageIdentification.getClient().identifyLanguage(req)
+                      .addOnSuccessListener { code ->
+                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
+                          if (src == null || src == TranslateLanguage.TURKISH) {
+                              cb("")
+                              return@addOnSuccessListener
+                          }
+                          val tr = translators.getOrPut(src) {
+                              Translation.getClient(
+                                  TranslatorOptions.Builder()
+                                      .setSourceLanguage(src)
+                                      .setTargetLanguage(TranslateLanguage.TURKISH)
+                                      .build())
+                          }
+                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                              .addOnSuccessListener {
+                                  tr.translate(req)
+                                      .addOnSuccessListener { out -> cb(out) }
+                                      .addOnFailureListener { cb(null) }
+                              }
+                              .addOnFailureListener { cb(null) }
+                      }
+                      .addOnFailureListener { cb(null) }
               }
           }
           EOF
@@ -340,12 +587,6 @@ jobs:
           import android.widget.LinearLayout
           import android.widget.TextView
           import android.widget.Toast
-          import com.google.mlkit.common.model.DownloadConditions
-          import com.google.mlkit.nl.languageid.LanguageIdentification
-          import com.google.mlkit.nl.translate.TranslateLanguage
-          import com.google.mlkit.nl.translate.Translation
-          import com.google.mlkit.nl.translate.Translator
-          import com.google.mlkit.nl.translate.TranslatorOptions
           import com.google.mlkit.vision.common.InputImage
           import com.google.mlkit.vision.text.Text
           import com.google.mlkit.vision.text.TextRecognition
@@ -383,8 +624,6 @@ jobs:
               private val samples = ArrayList<TextView>()
               private var editing = false
               private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-              private val translators = HashMap<String, Translator>()
-              private val cache = HashMap<String, String>()
               private val net = Executors.newSingleThreadExecutor()
               private var busy = false
               private var auto = true
@@ -393,11 +632,6 @@ jobs:
               private var lastText = ""
               private var shownTr = ""
               private var lastSeenAt = 0L
-              private val buttonRegex = Regex("\\b(l1|l2|r1|r2|l3|r3|d-pad|dpad)\\b")
-              private val labelRe = Regex("^([A-Za-z][A-Za-z0-9 .'\\-]{0,24}:\\s*)?(.*)\$", RegexOption.DOT_MATCHES_ALL)
-              private val ocrSplitRe = Regex("\\b[Il](always|am|was|will|would|can|could|have|had|do|did|just|think|know|see|need|want|got|get|love|hope)\\b")
-              private val tokenNames = arrayOf("Xyloza", "Xylozb", "Xylozc", "Xylozd", "Xyloze", "Xylozf", "Xylozg", "Xylozh")
-              private val enWords = setOf("the", "and", "you", "to", "of", "it", "is", "we", "she", "they", "that", "this", "with", "for", "are", "was", "not", "have", "what", "but", "can", "your", "i", "sorry", "please", "thanks", "thank", "just", "know", "going", "here", "there", "from", "about", "don't", "didn't", "can't", "i'm", "i'll", "i've", "i'd", "let's", "want", "need", "oh", "hey", "were", "been", "will", "would", "could", "should", "them", "their", "has", "ran", "away", "always", "said", "right", "wrong", "back", "down", "when", "how", "who", "why", "if", "did", "get", "got", "my", "him", "her", "be", "at")
 
               private fun autoMode(): Boolean {
                   return getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("m2", 1) == 1
@@ -960,13 +1194,13 @@ jobs:
                                       lastText = ""
                                   }
                                   busy = false
-                              } else if (overlayShown && similar(sub.text, shownTr)) {
+                              } else if (overlayShown && Tx.similar(sub.text, shownTr)) {
                                   if (now - lastSeenAt >= 10000L) {
                                       hideOverlay()
                                       lastText = ""
                                   }
                                   busy = false
-                              } else if (similar(sub.text, lastText)) {
+                              } else if (Tx.similar(sub.text, lastText)) {
                                   lastSeenAt = now
                                   busy = false
                               } else {
@@ -979,9 +1213,9 @@ jobs:
 
               private fun isOurs(text: String): Boolean {
                   if (shownTr.isEmpty()) return false
-                  val ws = norm(text).split(' ').filter { it.length > 1 }
+                  val ws = Tx.norm(text).split(' ').filter { it.length > 1 }
                   if (ws.isEmpty()) return false
-                  val tw = norm(shownTr).split(' ').toSet()
+                  val tw = Tx.norm(shownTr).split(' ').toSet()
                   var hit = 0
                   for (w in ws) {
                       if (w in tw) hit++
@@ -1068,229 +1302,40 @@ jobs:
                       if (cx < curW * 0.28f || cx > curW * 0.72f) return null
                       if (lineH < curH * 0.015f) return null
                   }
-                  val text = cleanText(sb.toString())
-                  if (!looksLikeSubtitle(text, strict)) return null
+                  val text = Tx.cleanText(sb.toString())
+                  if (!Tx.looksLikeSubtitle(text, strict)) return null
                   return Sub(text, rect, lineH)
               }
 
-              private fun looksLikeSubtitle(t: String, strict: Boolean): Boolean {
-                  if (t.length < 4) return false
-                  var letters = 0
-                  var upper = 0
-                  var nonSpace = 0
-                  for (ch in t) {
-                      if (ch.isWhitespace()) continue
-                      nonSpace++
-                      if (ch.isLetter()) {
-                          letters++
-                          if (ch.isUpperCase()) upper++
-                      }
-                  }
-                  if (nonSpace == 0 || letters == 0) return false
-                  if (letters.toFloat() / nonSpace < 0.6f) return false
-                  if (buttonRegex.containsMatchIn(t.lowercase())) return false
-                  if (strict) {
-                      val wc = t.split(' ').filter { it.isNotEmpty() }.size
-                      if (wc < 3) return false
-                      if (upper.toFloat() / letters > 0.9f && wc < 7) return false
-                  }
-                  return true
-              }
-
-              private fun looksEnglish(t: String): Boolean {
-                  var n = 0
-                  for (w in t.lowercase().split(Regex("[^a-z']+"))) {
-                      if (w.isNotEmpty() && w in enWords) n++
-                  }
-                  return n >= 2
-              }
-
-              private fun cleanText(s: String): String {
-                  var t = s.replace("|", "I")
-                  t = t.replace(Regex("\\s+"), " ").trim()
-                  t = t.replace(Regex("\\s+([,.!?;:])"), "\$1")
-                  if (looksEnglish(t)) {
-                      t = t.replace(Regex("\\bl(?=['\u2019](m|ll|ve|d|s)\\b)"), "I")
-                      t = t.replace(Regex("\\bl\\b"), "I")
-                      t = t.replace(Regex("\\bl([tnsf])\\b")) { m -> "I" + m.groupValues[1] }
-                      t = t.replace(Regex("\\bIl\\b"), "I")
-                      t = ocrSplitRe.replace(t) { m -> "I " + m.groupValues[1] }
-                  }
-                  return t
-              }
-
-              private fun fixIdioms(t: String): String {
-                  val m = labelRe.find(t) ?: return t
-                  val label = m.groupValues[1]
-                  var body = m.groupValues[2]
-                  val ic = RegexOption.IGNORE_CASE
-                  body = Regex("^asking for a friend\\b", ic).replace(body, "I'm asking for a friend of mine")
-                  body = Regex("^sorry\\s+(for|about|that|i|i'm)\\b", ic).replace(body) { r -> "I'm sorry " + r.groupValues[1] }
-                  body = Regex("^sorry(?=[,.!?]|\$)", ic).replace(body, "I'm sorry")
-                  body = Regex("^hope\\s+(you|we|i|he|she|they|it|this|that|so|everything|everyone)\\b", ic).replace(body) { r -> "I hope " + r.groupValues[1] }
-                  body = Regex("^(gotta|gonna|wanna)\\b", ic).replace(body) { r -> "I " + r.groupValues[1] }
-                  return label + body
-              }
-
-              private fun glossary(): List<Pair<String, String>> {
-                  val raw = getSharedPreferences("cfg", Context.MODE_PRIVATE).getString("gl", "") ?: ""
-                  val out = ArrayList<Pair<String, String>>()
-                  for (ln in raw.split("\n")) {
-                      val i = ln.indexOf('=')
-                      if (i > 0) {
-                          val a = ln.substring(0, i).trim()
-                          val b = ln.substring(i + 1).trim()
-                          if (a.isNotEmpty() && b.isNotEmpty()) out.add(Pair(a, b))
-                      }
-                  }
-                  return out
-              }
-
-              private fun norm(s: String): String {
-                  val sb = StringBuilder()
-                  var lastSpace = true
-                  for (ch in s.lowercase()) {
-                      if (ch.isLetterOrDigit()) {
-                          sb.append(ch)
-                          lastSpace = false
-                      } else if (!lastSpace) {
-                          sb.append(' ')
-                          lastSpace = true
-                      }
-                  }
-                  return sb.toString().trim()
-              }
-
-              private fun similar(a: String, b: String): Boolean {
-                  if (a.isEmpty() || b.isEmpty()) return false
-                  val x = norm(a)
-                  val y = norm(b)
-                  if (x.isEmpty() || y.isEmpty()) return false
-                  if (x == y) return true
-                  val mx = Math.max(x.length, y.length)
-                  if (Math.abs(x.length - y.length) * 5 > mx) return false
-                  var prev = IntArray(y.length + 1) { it }
-                  var cur = IntArray(y.length + 1)
-                  for (i in 1..x.length) {
-                      cur[0] = i
-                      for (j in 1..y.length) {
-                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
-                          cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
-                      }
-                      val tmp = prev
-                      prev = cur
-                      cur = tmp
-                  }
-                  val d = prev[y.length]
-                  return 1f - d.toFloat() / mx >= 0.82f
-              }
-
-              private fun googleTranslate(text: String): String? {
-                  val q = java.net.URLEncoder.encode(text, "UTF-8")
-                  val url = java.net.URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=" + q)
-                  val c = url.openConnection() as java.net.HttpURLConnection
-                  c.connectTimeout = 4000
-                  c.readTimeout = 4000
-                  c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                  try {
-                      if (c.responseCode != 200) return null
-                      val body = c.inputStream.bufferedReader().use { it.readText() }
-                      val arr = org.json.JSONArray(body)
-                      val segs = arr.getJSONArray(0)
-                      val sb = StringBuilder()
-                      for (i in 0 until segs.length()) {
-                          val seg = segs.optJSONArray(i) ?: continue
-                          sb.append(seg.optString(0, ""))
-                      }
-                      val detected = arr.optString(2, "")
-                      if (detected == "tr") return ""
-                      val r = sb.toString().trim()
-                      return if (r.isEmpty()) null else r
-                  } finally {
-                      c.disconnect()
-                  }
-              }
-
               private fun translateAndShow(sub: Sub) {
-                  val gl = glossary()
-                  val ck = sub.text + "#" + gl.hashCode()
-                  val cached = cache[ck]
-                  if (cached != null) {
-                      render(sub, cached, "online")
-                      return
-                  }
                   net.execute {
-                      var req = fixIdioms(sub.text)
-                      val toks = ArrayList<Pair<String, String>>()
-                      var n = 0
-                      for (g in gl) {
-                          if (n >= tokenNames.size) break
-                          val re = Regex("\\b" + Regex.escape(g.first) + "\\b", RegexOption.IGNORE_CASE)
-                          if (re.containsMatchIn(req)) {
-                              val tok = tokenNames[n]
-                              req = re.replace(req, tok)
-                              toks.add(Pair(tok, g.second))
-                              n++
-                          }
-                      }
-                      var o: String? = null
-                      for (i in 0 until 2) {
-                          if (o == null) {
-                              o = try { googleTranslate(req) } catch (e: Exception) { null }
-                          }
-                      }
-                      var res: String? = o
-                      if (res != null && res.isNotEmpty()) {
-                          var s2: String = res
-                          for (k in toks) {
-                              s2 = Regex(k.first + "(['\u2019]\\w+)?").replace(s2, Regex.escapeReplacement(k.second))
-                          }
-                          res = s2
-                      }
-                      val fin = res
+                      val fin = Tx.online(this, sub.text)
                       handler.post {
                           if (!auto || editing) {
                               busy = false
                           } else if (fin == null) {
-                              offlineTranslate(sub)
+                              offlineFor(sub)
                           } else if (fin.isEmpty()) {
                               if (!overlayShown) lastText = sub.text
                               busy = false
                           } else {
-                              if (cache.size > 200) cache.clear()
-                              cache[ck] = fin
                               render(sub, fin, "online")
                           }
                       }
                   }
               }
 
-              private fun offlineTranslate(sub: Sub) {
-                  val req = fixIdioms(sub.text)
-                  LanguageIdentification.getClient().identifyLanguage(req)
-                      .addOnSuccessListener { code ->
-                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
-                          if (src == null || src == TranslateLanguage.TURKISH) {
-                              if (!overlayShown) lastText = sub.text
-                              busy = false
-                              return@addOnSuccessListener
-                          }
-                          val tr = translators.getOrPut(src) {
-                              Translation.getClient(
-                                  TranslatorOptions.Builder()
-                                      .setSourceLanguage(src)
-                                      .setTargetLanguage(TranslateLanguage.TURKISH)
-                                      .build())
-                          }
-                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                              .addOnSuccessListener {
-                                  tr.translate(req)
-                                      .addOnSuccessListener { out -> render(sub, out, "offline") }
-                                      .addOnFailureListener { busy = false }
-                              }
-                              .addOnFailureListener { busy = false }
+              private fun offlineFor(sub: Sub) {
+                  Tx.offline(sub.text) { out ->
+                      if (!auto || editing || out == null) {
+                          busy = false
+                      } else if (out.isEmpty()) {
+                          if (!overlayShown) lastText = sub.text
+                          busy = false
+                      } else {
+                          render(sub, out, "offline")
                       }
-                      .addOnFailureListener { busy = false }
+                  }
               }
 
               private fun render(sub: Sub, text: String, tag: String) {
@@ -1388,12 +1433,416 @@ jobs:
                       vd?.release()
                       reader?.close()
                       projection?.stop()
-                      for (t in translators.values) t.close()
                       recognizer.close()
                       net.shutdownNow()
                   } catch (e: Exception) {
                   }
                   super.onDestroy()
+              }
+          }
+          EOF
+      - name: CameraActivity
+        run: |
+          cat > app/src/main/java/com/ceviri/altyazi/CameraActivity.kt <<'EOF'
+          package com.ceviri.altyazi
+
+          import android.Manifest
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.Rect
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.util.Size
+          import android.util.TypedValue
+          import android.view.Gravity
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.camera.core.Camera
+          import androidx.camera.core.CameraSelector
+          import androidx.camera.core.ImageAnalysis
+          import androidx.camera.core.ImageProxy
+          import androidx.camera.core.Preview
+          import androidx.camera.core.resolutionselector.AspectRatioStrategy
+          import androidx.camera.core.resolutionselector.ResolutionSelector
+          import androidx.camera.core.resolutionselector.ResolutionStrategy
+          import androidx.camera.lifecycle.ProcessCameraProvider
+          import androidx.camera.view.PreviewView
+          import androidx.core.content.ContextCompat
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.Text
+          import com.google.mlkit.vision.text.TextRecognition
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+          import java.util.concurrent.ExecutorService
+          import java.util.concurrent.Executors
+
+          class CameraActivity : ComponentActivity() {
+              private lateinit var pv: PreviewView
+              private lateinit var strip: TextView
+              private lateinit var status: TextView
+              private var camera: Camera? = null
+              private val handler = Handler(Looper.getMainLooper())
+              private val exec: ExecutorService = Executors.newSingleThreadExecutor()
+              private val net: ExecutorService = Executors.newSingleThreadExecutor()
+              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+              @Volatile private var busy = false
+              @Volatile private var frozen = false
+              @Volatile private var lastRun = 0L
+              @Volatile private var busySince = 0L
+              private var torch = false
+              private var lastSeen = 0L
+              private var lastText = ""
+              private var sw = 0
+              private var sh = 0
+
+              private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+                  if (ok) {
+                      startCamera()
+                  } else {
+                      Toast.makeText(this, "Kamera izni verilmedi", Toast.LENGTH_LONG).show()
+                      finish()
+                  }
+              }
+
+              private fun cbtn(label: String): Button {
+                  val b = Button(this)
+                  b.text = label
+                  b.textSize = 14f
+                  b.minWidth = 0
+                  b.minimumWidth = 0
+                  b.setPadding(28, 10, 28, 10)
+                  return b
+              }
+
+              private fun fsNow(): Float {
+                  return getSharedPreferences("cfg", Context.MODE_PRIVATE).getFloat("cfs", 1.0f)
+              }
+
+              private fun changeFont(d: Float) {
+                  val fs = (fsNow() + d).coerceIn(0.6f, 2.5f)
+                  getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putFloat("cfs", fs).apply()
+                  if (strip.visibility == View.VISIBLE) fitStrip(strip.text.toString())
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  val dm = resources.displayMetrics
+                  sw = Math.max(dm.widthPixels, dm.heightPixels)
+                  sh = Math.min(dm.widthPixels, dm.heightPixels)
+
+                  val root = FrameLayout(this)
+                  root.setBackgroundColor(Color.BLACK)
+
+                  pv = PreviewView(this)
+                  pv.scaleType = PreviewView.ScaleType.FIT_CENTER
+                  root.addView(pv, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT))
+
+                  strip = TextView(this)
+                  strip.setTextColor(Color.WHITE)
+                  strip.gravity = Gravity.CENTER
+                  val sbg = GradientDrawable()
+                  sbg.setColor(Color.argb(235, 0, 0, 0))
+                  sbg.cornerRadius = 16f
+                  strip.background = sbg
+                  strip.visibility = View.GONE
+                  val slp = FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                  slp.bottomMargin = 40
+                  root.addView(strip, slp)
+
+                  status = TextView(this)
+                  status.setTextColor(Color.WHITE)
+                  status.textSize = 14f
+                  status.maxWidth = (sw * 0.45f).toInt()
+                  status.setShadowLayer(4f, 0f, 0f, Color.BLACK)
+                  status.text = "Kamera açılıyor..."
+                  val stlp = FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP or Gravity.END)
+                  stlp.topMargin = 24
+                  stlp.rightMargin = 24
+                  root.addView(status, stlp)
+
+                  val bar = LinearLayout(this)
+                  bar.orientation = LinearLayout.HORIZONTAL
+                  bar.setPadding(16, 16, 16, 16)
+
+                  val back = cbtn("Geri")
+                  back.setOnClickListener { finish() }
+
+                  val fb = cbtn("Dondur")
+                  fb.setOnClickListener {
+                      frozen = !frozen
+                      fb.text = if (frozen) "Devam" else "Dondur"
+                      if (frozen) {
+                          status.text = "Dondu: çeviri sabit"
+                      } else {
+                          busy = false
+                          status.text = "Yazı aranıyor..."
+                      }
+                  }
+
+                  val minus = cbtn("A-")
+                  minus.setOnClickListener { changeFont(-0.1f) }
+                  val plus = cbtn("A+")
+                  plus.setOnClickListener { changeFont(0.1f) }
+
+                  val tb = cbtn("Fener")
+                  tb.setOnClickListener {
+                      torch = !torch
+                      camera?.cameraControl?.enableTorch(torch)
+                  }
+
+                  bar.addView(back)
+                  bar.addView(fb)
+                  bar.addView(minus)
+                  bar.addView(plus)
+                  bar.addView(tb)
+                  root.addView(bar, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP or Gravity.START))
+
+                  setContentView(root)
+
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                      startCamera()
+                  } else {
+                      permLauncher.launch(Manifest.permission.CAMERA)
+                  }
+              }
+
+              private fun startCamera() {
+                  val fut = ProcessCameraProvider.getInstance(this)
+                  fut.addListener({
+                      try {
+                          val provider = fut.get()
+                          val prevSel = ResolutionSelector.Builder()
+                              .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                              .build()
+                          val preview = Preview.Builder().setResolutionSelector(prevSel).build()
+                          preview.setSurfaceProvider(pv.surfaceProvider)
+                          val anSel = ResolutionSelector.Builder()
+                              .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                              .setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                              .build()
+                          val analysis = ImageAnalysis.Builder()
+                              .setResolutionSelector(anSel)
+                              .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                              .build()
+                          analysis.setAnalyzer(exec, Analyzer())
+                          provider.unbindAll()
+                          camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                          status.text = "Kamerayı altyazıya tut"
+                      } catch (e: Exception) {
+                          status.text = "Kamera açılamadı: " + e.message
+                      }
+                  }, ContextCompat.getMainExecutor(this))
+              }
+
+              private inner class Analyzer : ImageAnalysis.Analyzer {
+                  @Suppress("UnsafeOptInUsageError")
+                  override fun analyze(image: ImageProxy) {
+                      val now = SystemClock.uptimeMillis()
+                      if (busy && now - busySince > 8000L) busy = false
+                      if (frozen || busy || now - lastRun < 600L) {
+                          image.close()
+                          return
+                      }
+                      val media = image.image
+                      if (media == null) {
+                          image.close()
+                          return
+                      }
+                      busy = true
+                      busySince = now
+                      lastRun = now
+                      val rot = image.imageInfo.rotationDegrees
+                      val w = if (rot == 90 || rot == 270) image.height else image.width
+                      val h = if (rot == 90 || rot == 270) image.width else image.height
+                      val input = InputImage.fromMediaImage(media, rot)
+                      recognizer.process(input)
+                          .addOnSuccessListener { res -> onText(res, w, h) }
+                          .addOnFailureListener { busy = false }
+                          .addOnCompleteListener { image.close() }
+                  }
+              }
+
+              private fun onText(res: Text, w: Int, h: Int) {
+                  if (frozen) {
+                      busy = false
+                      return
+                  }
+                  val now = SystemClock.uptimeMillis()
+                  val t = pick(res, w, h)
+                  if (t == null) {
+                      if (strip.visibility == View.VISIBLE && now - lastSeen >= 2500L) {
+                          strip.visibility = View.GONE
+                          lastText = ""
+                      }
+                      status.text = "Yazı bulunamadı. Kamerayı altyazıya yaklaştır, ışık ve netliği kontrol et."
+                      busy = false
+                      return
+                  }
+                  if (Tx.similar(t, lastText)) {
+                      lastSeen = now
+                      busy = false
+                      return
+                  }
+                  status.text = "Çevriliyor..."
+                  translate(t)
+              }
+
+              private fun pick(res: Text, w: Int, h: Int): String? {
+                  val lines = ArrayList<Text.Line>()
+                  for (b in res.textBlocks) {
+                      for (l in b.lines) {
+                          val r = l.boundingBox ?: continue
+                          if (l.text.trim().length < 2) continue
+                          if (r.height() < h * 0.02f) continue
+                          lines.add(l)
+                      }
+                  }
+                  if (lines.isEmpty()) return null
+                  lines.sortWith(compareBy<Text.Line>({ it.boundingBox!!.top }, { it.boundingBox!!.left }))
+                  val clusters = ArrayList<ArrayList<Text.Line>>()
+                  var cur = ArrayList<Text.Line>()
+                  var curBottom = 0
+                  var curH2 = 0
+                  for (l in lines) {
+                      val r = l.boundingBox!!
+                      if (cur.isEmpty()) {
+                          cur.add(l)
+                          curBottom = r.bottom
+                          curH2 = r.height()
+                      } else if (r.top - curBottom <= curH2 * 1.2f) {
+                          cur.add(l)
+                          if (r.bottom > curBottom) curBottom = r.bottom
+                      } else {
+                          clusters.add(cur)
+                          cur = ArrayList<Text.Line>()
+                          cur.add(l)
+                          curBottom = r.bottom
+                          curH2 = r.height()
+                      }
+                  }
+                  if (cur.isNotEmpty()) clusters.add(cur)
+                  var best: String? = null
+                  var bestScore = 0f
+                  for (c in clusters) {
+                      if (c.size > 5) continue
+                      val sb = StringBuilder()
+                      val rect = Rect(c[0].boundingBox!!)
+                      for (l in c) {
+                          rect.union(l.boundingBox!!)
+                          val tt = l.text.trim()
+                          if (sb.isEmpty()) {
+                              sb.append(tt)
+                          } else if (sb.endsWith("-") && tt.isNotEmpty() && tt[0].isLowerCase()) {
+                              sb.setLength(sb.length - 1)
+                              sb.append(tt)
+                          } else {
+                              sb.append(' ').append(tt)
+                          }
+                      }
+                      val text = Tx.cleanText(sb.toString())
+                      if (!Tx.looksLikeSubtitle(text, true)) continue
+                      val dx = (rect.centerX() - w / 2f) / w
+                      val dy = (rect.centerY() - h / 2f) / h
+                      val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+                      val score = text.length * (1f - 0.8f * dist)
+                      if (score > bestScore) {
+                          bestScore = score
+                          best = text
+                      }
+                  }
+                  return best
+              }
+
+              private fun translate(sub: String) {
+                  net.execute {
+                      val out = Tx.online(this, sub)
+                      handler.post {
+                          if (out == null) {
+                              Tx.offline(sub) { o -> finishTr(sub, o, "offline") }
+                          } else {
+                              finishTr(sub, out, "online")
+                          }
+                      }
+                  }
+              }
+
+              private fun finishTr(sub: String, out: String?, tag: String) {
+                  if (out == null) {
+                      status.text = "Çeviri alınamadı, internet açık mı?"
+                      busy = false
+                      return
+                  }
+                  if (out.isEmpty()) {
+                      lastText = sub
+                      status.text = "Bu yazı zaten Türkçe"
+                      busy = false
+                      return
+                  }
+                  val dbg = getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("dbg", 0) == 1
+                  val shown = if (dbg) "[" + tag + "] " + sub + "\n" + out else out
+                  fitStrip(shown)
+                  lastText = sub
+                  lastSeen = SystemClock.uptimeMillis()
+                  status.text = "Hazır"
+                  busy = false
+              }
+
+              private fun fitStrip(shown: String) {
+                  val px = sh * 0.045f * fsNow()
+                  val pad = (px * 0.45f).toInt().coerceAtLeast(10)
+                  strip.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
+                  strip.setPadding(pad * 2, pad, pad * 2, pad)
+                  strip.text = shown
+                  val maxW = (sw * 0.94f).toInt()
+                  strip.measure(
+                      View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                  var w = strip.measuredWidth
+                  val lay = strip.layout
+                  if (lay != null && lay.lineCount > 0) {
+                      var mx = 0f
+                      for (i in 0 until lay.lineCount) {
+                          mx = Math.max(mx, lay.getLineWidth(i))
+                      }
+                      w = Math.min(maxW, Math.ceil(mx.toDouble()).toInt() + strip.paddingLeft + strip.paddingRight + 2)
+                  }
+                  val lp = strip.layoutParams as FrameLayout.LayoutParams
+                  lp.width = w
+                  lp.height = FrameLayout.LayoutParams.WRAP_CONTENT
+                  strip.layoutParams = lp
+                  strip.visibility = View.VISIBLE
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  try {
+                      recognizer.close()
+                  } catch (e: Exception) {
+                  }
+                  exec.shutdown()
+                  net.shutdownNow()
               }
           }
           EOF
