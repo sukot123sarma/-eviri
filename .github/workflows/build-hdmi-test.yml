@@ -1,0 +1,295 @@
+name: Build HDMI Input Test APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-hdmi-test.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Create Android project
+        shell: bash
+        run: |
+          mkdir -p app/src/main/java/com/altyazi/hdmitest
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "HDMIGirisTesti"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.altyazi.hdmitest'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.altyazi.hdmitest'
+                  minSdk 23
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="false"
+                  android:label="HDMI Giriş Testi"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/altyazi/hdmitest/MainActivity.java <<'EOF'
+          package com.altyazi.hdmitest;
+
+          import android.app.Activity;
+          import android.media.tv.TvInputInfo;
+          import android.media.tv.TvInputManager;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+
+          import java.util.List;
+
+          public class MainActivity extends Activity {
+              private LinearLayout root;
+              private TextView result;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(28, 24, 28, 24);
+                  root.setBackgroundColor(0xFF101820);
+
+                  TextView title = new TextView(this);
+                  title.setText("HDMI GİRİŞ TESPİTİ");
+                  title.setTextSize(24);
+                  title.setTextColor(0xFFFFFFFF);
+                  title.setGravity(Gravity.CENTER);
+                  root.addView(title, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT));
+
+                  TextView info = new TextView(this);
+                  info.setText("Bu test, Android TV sisteminin bildirdiği girişleri listeler. "
+                          + "HDMI görüntüsünü yakalamaz.");
+                  info.setTextSize(16);
+                  info.setTextColor(0xFFCFD8DC);
+                  info.setPadding(0, 18, 0, 18);
+                  root.addView(info);
+
+                  Button refresh = new Button(this);
+                  refresh.setText("GİRİŞLERİ YENİDEN TARA");
+                  refresh.setOnClickListener(v -> scanInputs());
+                  root.addView(refresh);
+
+                  result = new TextView(this);
+                  result.setTextSize(15);
+                  result.setTextColor(0xFFFFFFFF);
+                  result.setTextIsSelectable(true);
+                  result.setPadding(0, 20, 0, 20);
+
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(result);
+                  root.addView(scroll, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+                  setContentView(root);
+                  scanInputs();
+              }
+
+              private void scanInputs() {
+                  StringBuilder out = new StringBuilder();
+                  out.append("TV INPUT SİSTEMİ TARAMASI\n\n");
+
+                  try {
+                      TvInputManager manager =
+                              (TvInputManager) getSystemService(TV_INPUT_SERVICE);
+
+                      if (manager == null) {
+                          result.setText("TvInputManager bulunamadı.\n"
+                                  + "Bu cihazda Android TV Input Framework servisi "
+                                  + "uygulamaya sunulmuyor olabilir.");
+                          return;
+                      }
+
+                      List<TvInputInfo> inputs = manager.getTvInputList();
+                      out.append("Bulunan toplam giriş: ").append(inputs.size()).append("\n\n");
+
+                      int hdmiCount = 0;
+                      for (int i = 0; i < inputs.size(); i++) {
+                          TvInputInfo input = inputs.get(i);
+                          int type = input.getType();
+                          boolean isHdmi = type == TvInputInfo.TYPE_HDMI;
+                          if (isHdmi) hdmiCount++;
+
+                          CharSequence label = input.loadLabel(this);
+                          out.append("GİRİŞ ").append(i + 1).append("\n");
+                          out.append("Ad: ").append(label == null ? "(yok)" : label).append("\n");
+                          out.append("Tür: ").append(typeName(type))
+                                  .append(" (").append(type).append(")\n");
+                          out.append("ID: ").append(input.getId()).append("\n");
+
+                          try {
+                              if (input.getServiceInfo() != null) {
+                                  out.append("Servis paketi: ")
+                                          .append(input.getServiceInfo().packageName).append("\n");
+                              }
+                          } catch (Exception ignored) {
+                              out.append("Servis paketi: okunamadı\n");
+                          }
+
+                          try {
+                              int state = manager.getInputState(input.getId());
+                              out.append("Durum: ").append(stateName(state))
+                                      .append(" (").append(state).append(")\n");
+                          } catch (Exception e) {
+                              out.append("Durum: okunamadı (")
+                                      .append(e.getClass().getSimpleName()).append(")\n");
+                          }
+
+                          if (isHdmi) {
+                              try {
+                                  if (input.getHdmiDeviceInfo() != null) {
+                                      out.append("HDMI portu: ")
+                                              .append(input.getHdmiDeviceInfo().getPortId())
+                                              .append("\n");
+                                  } else {
+                                      out.append("HDMI portu: sistem ayrıntı vermedi\n");
+                                  }
+                              } catch (Exception e) {
+                                  out.append("HDMI ayrıntısı okunamadı\n");
+                              }
+                          }
+                          out.append("\n");
+                      }
+
+                      out.append("SONUÇ\n");
+                      out.append("HDMI türünde giriş sayısı: ").append(hdmiCount).append("\n");
+                      if (hdmiCount > 0) {
+                          out.append("Android TV, en az bir HDMI girişini TV Input olarak tanıyor.\n");
+                      } else {
+                          out.append("Android TV, üçüncü taraf uygulamaya HDMI türünde giriş bildirmedi.\n");
+                      }
+                      out.append("\nNot: HDMI girişinin listelenmesi, görüntü karelerinin "
+                              + "uygulamaya verildiği anlamına gelmez.");
+                      result.setText(out.toString());
+
+                  } catch (SecurityException e) {
+                      result.setText("ERİŞİM ENGELLENDİ\n\n"
+                              + "TV Input listesi okunurken güvenlik engeli oluştu.\n"
+                              + e.getClass().getSimpleName() + ": " + e.getMessage()
+                              + "\n\nBu, üretici imzası veya sistem izni gerekebileceğini "
+                              + "gösterir.");
+                  } catch (Exception e) {
+                      result.setText("TARAMA HATASI\n\n"
+                              + e.getClass().getSimpleName() + ": " + e.getMessage());
+                  }
+              }
+
+              private String typeName(int type) {
+                  switch (type) {
+                      case TvInputInfo.TYPE_HDMI: return "HDMI";
+                      case TvInputInfo.TYPE_TUNER: return "TV TUNER";
+                      case TvInputInfo.TYPE_OTHER: return "OTHER";
+                      case TvInputInfo.TYPE_COMPOSITE: return "COMPOSITE";
+                      case TvInputInfo.TYPE_COMPONENT: return "COMPONENT";
+                      case TvInputInfo.TYPE_DISPLAY_PORT: return "DISPLAY PORT";
+                      case TvInputInfo.TYPE_DVI: return "DVI";
+                      case TvInputInfo.TYPE_SCART: return "SCART";
+                      case TvInputInfo.TYPE_SVIDEO: return "S-VIDEO";
+                      case TvInputInfo.TYPE_VGA: return "VGA";
+                      default: return "BİLİNMEYEN";
+                  }
+              }
+
+              private String stateName(int state) {
+                  switch (state) {
+                      case TvInputManager.INPUT_STATE_CONNECTED: return "BAĞLI";
+                      case TvInputManager.INPUT_STATE_DISCONNECTED: return "BAĞLI DEĞİL";
+                      default: return "BİLİNMEYEN";
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HDMI-Giris-Testi
+          path: app/build/outputs/apk/debug/app-debug.apk
