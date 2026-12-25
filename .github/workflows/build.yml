@@ -1,8 +1,8 @@
-name: Build Camera Sender APK
+name: Build TV Receiver APK
 env:
-  APP_NAME: "Altyazi Kamera Tablet"
-  APP_ID: "com.ceviri.altyazi.kamera"
-  APK_NAME: "AltyaziKameraTablet"
+  APP_NAME: "Altyazi TV Alici"
+  APP_ID: "com.ceviri.altyazi.tv"
+  APK_NAME: "AltyaziTvAlici"
 on:
   push:
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
               mavenCentral()
             }
           }
-          rootProject.name = "CeviriAltyaziKamera"
+          rootProject.name = "CeviriAltyaziTv"
           include(":app")
           EOF
           cat << 'EOF' > build.gradle.kts
@@ -54,11 +54,11 @@ jobs:
             namespace = "com.ceviri.altyazi"
             compileSdk = 34
             defaultConfig {
-              applicationId = "com.ceviri.altyazi.kamera"
+              applicationId = "com.ceviri.altyazi.tv"
               minSdk = 26
               targetSdk = 34
-              versionCode = 3
-              versionName = "1.2"
+              versionCode = 1
+              versionName = "1.0"
             }
             compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
@@ -69,24 +69,16 @@ jobs:
             }
           }
           dependencies {
-            val camerax = "1.3.4"
             implementation("androidx.activity:activity-ktx:1.9.3")
             implementation("androidx.core:core-ktx:1.13.1")
-            implementation("androidx.camera:camera-core:$camerax")
-            implementation("androidx.camera:camera-camera2:$camerax")
-            implementation("androidx.camera:camera-lifecycle:$camerax")
-            implementation("androidx.camera:camera-view:$camerax")
-            implementation("com.google.mlkit:text-recognition:16.0.0")
-            implementation("com.google.mlkit:translate:17.0.3")
-            implementation("com.google.mlkit:language-id:17.0.5")
           }
           EOF
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-          <uses-feature android:name="android.hardware.camera" android:required="false"/>
-          <uses-permission android:name="android.permission.CAMERA"/>
           <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+          <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
           <application
           android:label="__APP_NAME__"
           android:theme="@android:style/Theme.Material.NoActionBar"
@@ -94,11 +86,12 @@ jobs:
           <activity
           android:name=".MainActivity"
           android:exported="true"
-          android:screenOrientation="sensorLandscape"
+          android:screenOrientation="landscape"
           android:keepScreenOn="true">
           <intent-filter>
           <action android:name="android.intent.action.MAIN"/>
           <category android:name="android.intent.category.LAUNCHER"/>
+          <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
           </intent-filter>
           </activity>
           </application>
@@ -109,540 +102,273 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/ceviri/altyazi/MainActivity.kt
           package com.ceviri.altyazi
 
-          import android.Manifest
-          import android.content.Context
-          import android.content.pm.PackageManager
-          import android.graphics.Bitmap
-          import android.graphics.BitmapFactory
-          import android.graphics.Canvas
           import android.graphics.Color
-          import android.graphics.ImageFormat
-          import android.graphics.Matrix
-          import android.graphics.Paint
-          import android.graphics.Rect
-          import android.graphics.RectF
-          import android.graphics.YuvImage
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.net.wifi.WifiManager
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
-          import android.os.SystemClock
-          import android.util.Size
+          import android.text.format.Formatter
           import android.view.Gravity
-          import android.view.MotionEvent
-          import android.view.View
           import android.view.WindowManager
           import android.widget.Button
-          import android.widget.EditText
           import android.widget.FrameLayout
           import android.widget.LinearLayout
           import android.widget.TextView
-          import android.widget.Toast
           import androidx.activity.ComponentActivity
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.camera.core.CameraSelector
-          import androidx.camera.core.ImageAnalysis
-          import androidx.camera.core.ImageProxy
-          import androidx.camera.core.Preview
-          import androidx.camera.lifecycle.ProcessCameraProvider
-          import androidx.camera.view.PreviewView
-          import androidx.core.content.ContextCompat
-          import com.google.mlkit.common.model.DownloadConditions
-          import com.google.mlkit.nl.languageid.LanguageIdentification
-          import com.google.mlkit.nl.translate.TranslateLanguage
-          import com.google.mlkit.nl.translate.Translation
-          import com.google.mlkit.nl.translate.Translator
-          import com.google.mlkit.nl.translate.TranslatorOptions
-          import com.google.mlkit.vision.common.InputImage
-          import com.google.mlkit.vision.text.TextRecognition
-          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-          import org.json.JSONArray
-          import java.io.ByteArrayOutputStream
+          import java.io.BufferedReader
+          import java.io.InputStreamReader
           import java.io.OutputStreamWriter
           import java.io.PrintWriter
-          import java.net.HttpURLConnection
+          import java.net.Inet4Address
+          import java.net.NetworkInterface
+          import java.net.ServerSocket
           import java.net.Socket
-          import java.net.URL
-          import java.net.URLEncoder
+          import java.net.URLDecoder
           import java.util.concurrent.Executors
-          import kotlin.math.abs
-          import kotlin.math.max
-
-          class RoiOverlayView(context: Context) : View(context) {
-              var box = RectF(0.15f, 0.55f, 0.85f, 0.85f)
-              private val borderPaint = Paint().apply {
-                  color = Color.rgb(46, 204, 113)
-                  style = Paint.Style.STROKE
-                  strokeWidth = 6f
-                  isAntiAlias = true
-              }
-              private val shadePaint = Paint().apply {
-                  color = Color.argb(95, 0, 0, 0)
-                  style = Paint.Style.FILL
-              }
-              private val handlePaint = Paint().apply {
-                  color = Color.rgb(46, 204, 113)
-                  style = Paint.Style.FILL
-              }
-              private var dragMode = 0
-              private var lastX = 0f
-              private var lastY = 0f
-
-              override fun onDraw(canvas: Canvas) {
-                  super.onDraw(canvas)
-                  val w = width.toFloat()
-                  val h = height.toFloat()
-                  val l = box.left * w
-                  val t = box.top * h
-                  val r = box.right * w
-                  val b = box.bottom * h
-
-                  canvas.drawRect(0f, 0f, w, t, shadePaint)
-                  canvas.drawRect(0f, b, w, h, shadePaint)
-                  canvas.drawRect(0f, t, l, b, shadePaint)
-                  canvas.drawRect(r, t, w, b, shadePaint)
-
-                  canvas.drawRect(l, t, r, b, borderPaint)
-                  canvas.drawCircle(r, b, 24f, handlePaint)
-              }
-
-              override fun onTouchEvent(e: MotionEvent): Boolean {
-                  val w = width.toFloat().coerceAtLeast(1f)
-                  val h = height.toFloat().coerceAtLeast(1f)
-                  val nx = e.x / w
-                  val ny = e.y / h
-                  when (e.action) {
-                      MotionEvent.ACTION_DOWN -> {
-                          val dx = abs(e.x - box.right * w)
-                          val dy = abs(e.y - box.bottom * h)
-                          dragMode = if (dx < 80f && dy < 80f) 2
-                          else if (nx in box.left..box.right && ny in box.top..box.bottom) 1
-                          else 0
-                          lastX = nx
-                          lastY = ny
-                          return dragMode != 0
-                      }
-                      MotionEvent.ACTION_MOVE -> {
-                          val dx = nx - lastX
-                          val dy = ny - lastY
-                          lastX = nx
-                          lastY = ny
-                          if (dragMode == 1) {
-                              val bw = box.width()
-                              val bh = box.height()
-                              val nl = (box.left + dx).coerceIn(0f, 1f - bw)
-                              val nt = (box.top + dy).coerceIn(0f, 1f - bh)
-                              box.set(nl, nt, nl + bw, nt + bh)
-                              invalidate()
-                          } else if (dragMode == 2) {
-                              val nr = (box.right + dx).coerceIn(box.left + 0.15f, 1f)
-                              val nb = (box.bottom + dy).coerceIn(box.top + 0.10f, 1f)
-                              box.set(box.left, box.top, nr, nb)
-                              invalidate()
-                          }
-                          return dragMode != 0
-                      }
-                      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                          dragMode = 0
-                          return true
-                      }
-                  }
-                  return false
-              }
-          }
 
           class MainActivity : ComponentActivity() {
-              private lateinit var previewView: PreviewView
-              private lateinit var roiView: RoiOverlayView
-              private lateinit var statusTv: TextView
-              private lateinit var ocrTv: TextView
-              private lateinit var trTv: TextView
-              private lateinit var ipInput: EditText
-              private lateinit var toggleBtn: Button
-
-              private val cameraExecutor = Executors.newSingleThreadExecutor()
-              private val netExecutor = Executors.newCachedThreadPool()
+              private val port = 8765
               private val mainHandler = Handler(Looper.getMainLooper())
+              private val serverExecutor = Executors.newSingleThreadExecutor()
+              private val clientExecutor = Executors.newCachedThreadPool()
 
-              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-              private val translators = HashMap<String, Translator>()
-              private val cache = HashMap<String, String>()
+              @Volatile private var running = true
+              private var serverSocket: ServerSocket? = null
 
-              private val cameraPermissionLauncher =
-                  registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                      if (granted) {
-                          startCamera()
-                      } else {
-                          Toast.makeText(this, "Kamera izni gerekli", Toast.LENGTH_LONG).show()
-                      }
-                  }
-
-              @Volatile private var scanning = false
-              @Volatile private var busy = false
-              private var lastRunAt = 0L
-              private var lastOcr = ""
-              private var lastSent = ""
+              private lateinit var ipTv: TextView
+              private lateinit var statusTv: TextView
+              private lateinit var subtitleTv: TextView
+              private lateinit var subtitleBox: LinearLayout
+              private var fontSizeSp = 34f
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-
-                  val root = FrameLayout(this)
-                  previewView = PreviewView(this).apply {
-                      scaleType = PreviewView.ScaleType.FILL_CENTER
+                  val root = FrameLayout(this).apply {
+                      setBackgroundColor(Color.argb(40, 0, 0, 0))
                   }
-                  root.addView(previewView, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.MATCH_PARENT))
-
-                  roiView = RoiOverlayView(this)
-                  roiView.box = RectF(
-                      sp.getFloat("rl", 0.15f),
-                      sp.getFloat("rt", 0.55f),
-                      sp.getFloat("rr", 0.85f),
-                      sp.getFloat("rb", 0.85f)
-                  )
-                  root.addView(roiView, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.MATCH_PARENT))
 
                   val topBar = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER_VERTICAL
-                      setBackgroundColor(Color.argb(180, 0, 0, 0))
-                      setPadding(24, 16, 24, 16)
+                      setBackgroundColor(Color.argb(210, 15, 18, 24))
+                      setPadding(28, 16, 28, 16)
                   }
 
-                  ipInput = EditText(this).apply {
-                      hint = "TV IP (ör: 192.168.1.45)"
-                      setText(sp.getString("tv_ip", "") ?: "")
-                      setTextColor(Color.WHITE)
-                      setHintTextColor(Color.LTGRAY)
+                  ipTv = TextView(this).apply {
+                      text = "TV IP: ${getLocalIpAddress()}  |  Port: $port"
+                      setTextColor(Color.rgb(46, 204, 113))
+                      textSize = 18f
+                      typeface = Typeface.DEFAULT_BOLD
                       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                   }
 
-                  val saveBtn = Button(this).apply {
-                      text = "IP Kaydet"
+                  statusTv = TextView(this).apply {
+                      text = "Tablet bekleniyor..."
+                      setTextColor(Color.LTGRAY)
+                      textSize = 16f
+                      setPadding(0, 0, 20, 0)
+                  }
+
+                  val minusBtn = Button(this).apply {
+                      text = "A-"
                       setOnClickListener {
-                          val ip = ipInput.text.toString().trim()
-                          sp.edit().putString("tv_ip", ip).apply()
-                          saveRoi()
-                          Toast.makeText(this@MainActivity, if (ip.isEmpty()) "TV IP temizlendi" else "Kaydedildi: $ip", Toast.LENGTH_SHORT).show()
+                          fontSizeSp = (fontSizeSp - 4f).coerceAtLeast(20f)
+                          subtitleTv.textSize = fontSizeSp
                       }
                   }
 
-                  toggleBtn = Button(this).apply {
-                      text = "Taramayı Başlat"
+                  val plusBtn = Button(this).apply {
+                      text = "A+"
                       setOnClickListener {
-                          saveRoi()
-                          val ip = ipInput.text.toString().trim()
-                          sp.edit().putString("tv_ip", ip).apply()
-                          scanning = !scanning
-                          text = if (scanning) "Durdur" else "Taramayı Başlat"
-                          statusTv.text = if (scanning) "Durum: Kamera okuyor..." else "Durum: Duraklatıldı"
-                          if (!scanning) {
-                              lastOcr = ""
-                          }
+                          fontSizeSp = (fontSizeSp + 4f).coerceAtMost(56f)
+                          subtitleTv.textSize = fontSizeSp
                       }
                   }
 
-                  topBar.addView(ipInput)
-                  topBar.addView(saveBtn)
-                  topBar.addView(toggleBtn)
+                  val clearBtn = Button(this).apply {
+                      text = "Temizle"
+                      setOnClickListener {
+                          subtitleTv.text = ""
+                          subtitleBox.alpha = 0.25f
+                      }
+                  }
+
+                  topBar.addView(ipTv)
+                  topBar.addView(statusTv)
+                  topBar.addView(minusBtn)
+                  topBar.addView(plusBtn)
+                  topBar.addView(clearBtn)
+
                   root.addView(topBar, FrameLayout.LayoutParams(
                       FrameLayout.LayoutParams.MATCH_PARENT,
                       FrameLayout.LayoutParams.WRAP_CONTENT,
-                      Gravity.TOP))
+                      Gravity.TOP
+                  ))
 
-                  val bottomBar = LinearLayout(this).apply {
+                  val bgDrawable = GradientDrawable().apply {
+                      setColor(Color.argb(225, 10, 12, 16))
+                      cornerRadius = 24f
+                      setStroke(3, Color.argb(140, 46, 204, 113))
+                  }
+
+                  subtitleBox = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
-                      setBackgroundColor(Color.argb(185, 0, 0, 0))
-                      setPadding(24, 14, 24, 14)
+                      gravity = Gravity.CENTER
+                      background = bgDrawable
+                      setPadding(44, 24, 44, 24)
                   }
-                  statusTv = TextView(this).apply {
-                      text = "Durum: Hazır (yeşil kutuyu TV altyazısına hizala)"
-                      setTextColor(Color.rgb(46, 204, 113))
-                      textSize = 14f
-                  }
-                  ocrTv = TextView(this).apply {
-                      text = "Okunan: -"
-                      setTextColor(Color.LTGRAY)
-                      textSize = 13f
-                      maxLines = 2
-                  }
-                  trTv = TextView(this).apply {
-                      text = "Çeviri: -"
+
+                  subtitleTv = TextView(this).apply {
+                      text = "Türkçe altyazı burada görünecek"
                       setTextColor(Color.WHITE)
-                      textSize = 17f
-                      maxLines = 2
+                      textSize = fontSizeSp
+                      typeface = Typeface.DEFAULT_BOLD
+                      gravity = Gravity.CENTER
+                      setShadowLayer(6f, 0f, 3f, Color.BLACK)
                   }
-                  bottomBar.addView(statusTv)
-                  bottomBar.addView(ocrTv)
-                  bottomBar.addView(trTv)
-                  root.addView(bottomBar, FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
+
+                  subtitleBox.addView(subtitleTv, LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.WRAP_CONTENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT
+                  ))
+
+                  val bottomParams = FrameLayout.LayoutParams(
                       FrameLayout.LayoutParams.WRAP_CONTENT,
-                      Gravity.BOTTOM))
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                  ).apply {
+                      setMargins(48, 24, 48, 44)
+                  }
+                  root.addView(subtitleBox, bottomParams)
 
                   setContentView(root)
-
-                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                      startCamera()
-                  } else {
-                      cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                  }
+                  startServer()
               }
 
-              private fun saveRoi() {
-                  getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                      .putFloat("rl", roiView.box.left)
-                      .putFloat("rt", roiView.box.top)
-                      .putFloat("rr", roiView.box.right)
-                      .putFloat("rb", roiView.box.bottom)
-                      .apply()
-              }
-
-              private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
-                  if (image.planes.size < 3) return null
-                  val yBuffer = image.planes[0].buffer
-                  val uBuffer = image.planes[1].buffer
-                  val vBuffer = image.planes[2].buffer
-
-                  val ySize = yBuffer.remaining()
-                  val uSize = uBuffer.remaining()
-                  val vSize = vBuffer.remaining()
-
-                  val nv21 = ByteArray(ySize + uSize + vSize)
-                  yBuffer.get(nv21, 0, ySize)
-                  vBuffer.get(nv21, ySize, vSize)
-                  uBuffer.get(nv21, ySize + vSize, uSize)
-
-                  val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-                  val out = ByteArrayOutputStream()
-                  yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), 85, out)
-                  val bytes = out.toByteArray()
-                  return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-              }
-
-              private fun startCamera() {
-                  val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
-                  cameraProviderFuture.addListener({
-                      val provider = cameraProviderFuture.get()
-                      val preview = Preview.Builder().build().also {
-                          it.setSurfaceProvider(previewView.surfaceProvider)
-                      }
-                      val analysis = ImageAnalysis.Builder()
-                          .setTargetResolution(Size(1280, 720))
-                          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                          .build()
-                      analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                          processFrame(imageProxy)
-                      }
-                      try {
-                          provider.unbindAll()
-                          provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                      } catch (e: Exception) {
-                          statusTv.text = "Kamera açılamadı: ${e.message}"
-                      }
-                  }, ContextCompat.getMainExecutor(this))
-              }
-
-              private fun processFrame(proxy: ImageProxy) {
-                  val now = SystemClock.uptimeMillis()
-                  if (!scanning || busy || now - lastRunAt < 650L) {
-                      proxy.close()
-                      return
-                  }
-                  busy = true
-                  lastRunAt = now
+              private fun getLocalIpAddress(): String {
                   try {
-                      val bmp = imageProxyToBitmap(proxy)
-                      if (bmp == null) {
-                          busy = false
-                          proxy.close()
-                          return
-                      }
-                      val rot = proxy.imageInfo.rotationDegrees
-                      val rotated = if (rot != 0) {
-                          val m = Matrix().apply { postRotate(rot.toFloat()) }
-                          Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also {
-                              if (it != bmp) bmp.recycle()
-                          }
-                      } else bmp
-
-                      val box = roiView.box
-                      val x = (rotated.width * box.left).toInt().coerceIn(0, rotated.width - 10)
-                      val y = (rotated.height * box.top).toInt().coerceIn(0, rotated.height - 10)
-                      val w = (rotated.width * box.width()).toInt().coerceIn(10, rotated.width - x)
-                      val h = (rotated.height * box.height()).toInt().coerceIn(10, rotated.height - y)
-                      val crop = Bitmap.createBitmap(rotated, x, y, w, h)
-                      rotated.recycle()
-
-                      recognizer.process(InputImage.fromBitmap(crop, 0))
-                          .addOnSuccessListener { res ->
-                              crop.recycle()
-                              val raw = res.textBlocks.joinToString(" ") { b ->
-                                  b.lines.joinToString(" ") { it.text.trim() }
-                              }.replace(Regex("\\s+"), " ").trim()
-
-                              if (raw.length < 4 || similar(raw, lastOcr)) {
-                                  busy = false
-                                  return@addOnSuccessListener
+                      val interfaces = NetworkInterface.getNetworkInterfaces()
+                      while (interfaces.hasMoreElements()) {
+                          val intf = interfaces.nextElement()
+                          if (!intf.isUp || intf.isLoopback) continue
+                          val addrs = intf.inetAddresses
+                          while (addrs.hasMoreElements()) {
+                              val addr = addrs.nextElement()
+                              if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                                  addr.hostAddress?.let { return it }
                               }
-                              lastOcr = raw
-                              mainHandler.post { ocrTv.text = "Okunan: $raw" }
-                              translateAndSend(raw)
                           }
-                          .addOnFailureListener {
-                              crop.recycle()
-                              busy = false
-                          }
+                      }
+                  } catch (_: Exception) {}
+
+                  return try {
+                      val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                      @Suppress("DEPRECATION")
+                      Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
                   } catch (_: Exception) {
-                      busy = false
-                  } finally {
-                      proxy.close()
+                      "Bilinmiyor"
                   }
               }
 
-              private fun translateAndSend(text: String) {
-                  val cached = cache[text]
-                  if (cached != null) {
-                      showAndSend(cached)
-                      return
-                  }
-                  netExecutor.execute {
-                      val out = try { googleTranslate(text) } catch (_: Exception) { null }
-                      mainHandler.post {
-                          if (out != null && out.isNotEmpty()) {
-                              if (cache.size > 200) cache.clear()
-                              cache[text] = out
-                              showAndSend(out)
-                          } else {
-                              offlineTranslate(text)
-                          }
-                      }
-                  }
-              }
-
-              private fun googleTranslate(text: String): String? {
-                  val q = URLEncoder.encode(text, "UTF-8")
-                  val url = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=$q")
-                  val c = url.openConnection() as HttpURLConnection
-                  c.connectTimeout = 4000
-                  c.readTimeout = 4000
-                  c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                  try {
-                      if (c.responseCode != 200) return null
-                      val body = c.inputStream.bufferedReader().use { it.readText() }
-                      val arr = JSONArray(body)
-                      val segs = arr.getJSONArray(0)
-                      val sb = StringBuilder()
-                      for (i in 0 until segs.length()) {
-                          val seg = segs.optJSONArray(i) ?: continue
-                          sb.append(seg.optString(0, ""))
-                      }
-                      if (arr.optString(2, "") == "tr") return ""
-                      val r = sb.toString().trim()
-                      return if (r.isEmpty()) null else r
-                  } finally {
-                      c.disconnect()
-                  }
-              }
-
-              private fun offlineTranslate(text: String) {
-                  LanguageIdentification.getClient().identifyLanguage(text)
-                      .addOnSuccessListener { code ->
-                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
-                          if (src == null || src == TranslateLanguage.TURKISH) {
-                              busy = false
-                              return@addOnSuccessListener
-                          }
-                          val tr = translators.getOrPut(src) {
-                              Translation.getClient(
-                                  TranslatorOptions.Builder()
-                                      .setSourceLanguage(src)
-                                      .setTargetLanguage(TranslateLanguage.TURKISH)
-                                      .build())
-                          }
-                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                              .addOnSuccessListener {
-                                  tr.translate(text)
-                                      .addOnSuccessListener { out -> showAndSend(out) }
-                                      .addOnFailureListener { busy = false }
-                              }
-                              .addOnFailureListener { busy = false }
-                      }
-                      .addOnFailureListener { busy = false }
-              }
-
-              private fun showAndSend(translated: String) {
-                  val clean = translated.trim()
-                  trTv.text = "Çeviri: $clean"
-                  sendToTv(clean)
-                  busy = false
-              }
-
-              private fun sendToTv(translated: String) {
-                  val ip = getSharedPreferences("cfg", Context.MODE_PRIVATE).getString("tv_ip", "")?.trim() ?: ""
-                  if (ip.isEmpty() || translated == lastSent) return
-                  lastSent = translated
-                  netExecutor.execute {
-                      var sent = false
+              private fun startServer() {
+                  serverExecutor.execute {
                       try {
-                          val url = URL("http://$ip:8765/")
-                          val conn = url.openConnection() as HttpURLConnection
-                          conn.requestMethod = "POST"
-                          conn.connectTimeout = 1500
-                          conn.readTimeout = 1500
-                          conn.doOutput = true
-                          conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                          val body = "text=" + URLEncoder.encode(translated, "UTF-8")
-                          conn.outputStream.use { os -> os.write(body.toByteArray(Charsets.UTF_8)) }
-                          if (conn.responseCode == 200) sent = true
-                          conn.disconnect()
-                      } catch (_: Exception) {}
-                      if (!sent) {
-                          try {
-                              Socket(ip, 8765).use { s ->
-                                  s.soTimeout = 1500
-                                  val pw = PrintWriter(OutputStreamWriter(s.getOutputStream(), "UTF-8"), true)
-                                  pw.println(translated)
-                              }
-                          } catch (_: Exception) {}
+                          serverSocket = ServerSocket(port)
+                          mainHandler.post {
+                              ipTv.text = "TV IP: ${getLocalIpAddress()}  |  Port: $port"
+                              statusTv.text = "Port $port açık"
+                          }
+                          while (running) {
+                              val socket = serverSocket?.accept() ?: break
+                              clientExecutor.execute { handleClient(socket) }
+                          }
+                      } catch (e: Exception) {
+                          if (running) {
+                              mainHandler.post { statusTv.text = "Port hatası: ${e.message}" }
+                          }
                       }
                   }
               }
 
-              private fun norm(s: String): String =
-                  s.lowercase().replace(Regex("[^a-z0-9çğıöşü ]"), " ").replace(Regex("\\s+"), " ").trim()
+              private fun handleClient(socket: Socket) {
+                  socket.use { s ->
+                      s.soTimeout = 3000
+                      val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                      val firstLine = reader.readLine() ?: return
 
-              private fun similar(a: String, b: String): Boolean {
-                  if (a.isEmpty() || b.isEmpty()) return false
-                  val x = norm(a)
-                  val y = norm(b)
-                  if (x == y) return true
-                  val mx = max(x.length, y.length)
-                  if (mx == 0 || abs(x.length - y.length) * 4 > mx) return false
-                  var prev = IntArray(y.length + 1) { it }
-                  var cur = IntArray(y.length + 1)
-                  for (i in 1..x.length) {
-                      cur[0] = i
-                      for (j in 1..y.length) {
-                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
-                          cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+                      if (firstLine.startsWith("POST ")) {
+                          var contentLength = 0
+                          var line: String? = reader.readLine()
+                          while (!line.isNullOrEmpty()) {
+                              if (line.lowercase().startsWith("content-length:")) {
+                                  contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                              }
+                              line = reader.readLine()
+                          }
+
+                          val rawBody = if (contentLength > 0) {
+                              val buf = CharArray(contentLength)
+                              var total = 0
+                              while (total < contentLength) {
+                                  val read = reader.read(buf, total, contentLength - total)
+                                  if (read == -1) break
+                                  total += read
+                              }
+                              String(buf, 0, total)
+                          } else {
+                              reader.readText()
+                          }
+
+                          val decodedText = extractTextFromBody(rawBody)
+                          if (decodedText.isNotBlank()) {
+                              updateSubtitle(decodedText, s.inetAddress.hostAddress ?: "Tablet")
+                          }
+
+                          val responseBody = "OK"
+                          val writer = PrintWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8), false)
+                          writer.print("HTTP/1.1 200 OK\r\n")
+                          writer.print("Content-Type: text/plain; charset=UTF-8\r\n")
+                          writer.print("Content-Length: ${responseBody.toByteArray(Charsets.UTF_8).size}\r\n")
+                          writer.print("Connection: close\r\n\r\n")
+                          writer.print(responseBody)
+                          writer.flush()
+                      } else {
+                          val text = firstLine.trim()
+                          if (text.isNotEmpty()) {
+                              updateSubtitle(text, s.inetAddress.hostAddress ?: "Tablet")
+                          }
                       }
-                      val tmp = prev; prev = cur; cur = tmp
                   }
-                  return 1f - prev[y.length].toFloat() / mx >= 0.82f
+              }
+
+              private fun extractTextFromBody(body: String): String {
+                  val trimmed = body.trim()
+                  val textParam = trimmed.split("&")
+                      .firstOrNull { it.startsWith("text=") }
+                      ?.substringAfter("text=")
+                      ?: trimmed
+                  return URLDecoder.decode(textParam.replace("+", "%20"), "UTF-8").trim()
+              }
+
+              private fun updateSubtitle(text: String, senderIp: String) {
+                  mainHandler.post {
+                      subtitleBox.alpha = 1f
+                      subtitleTv.text = text
+                      statusTv.text = "Bağlı: $senderIp"
+                  }
               }
 
               override fun onDestroy() {
-                  saveRoi()
-                  cameraExecutor.shutdownNow()
-                  netExecutor.shutdownNow()
-                  recognizer.close()
-                  for (t in translators.values) t.close()
+                  running = false
+                  try {
+                      serverSocket?.close()
+                  } catch (_: Exception) {}
+                  serverExecutor.shutdownNow()
+                  clientExecutor.shutdownNow()
                   super.onDestroy()
               }
           }
