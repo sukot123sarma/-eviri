@@ -1,32 +1,23 @@
-name: Build TV Receiver APK
-
-run-name: serah
-
+name: Build Camera Sender APK
 env:
-  APP_NAME: "Altyazi TV Alici"
-  APP_ID: "com.altyazi.tvalici"
-  APK_NAME: "AltyaziTVAlici"
-
+  APP_NAME: "Altyazi Kamera Tablet"
+  APP_ID: "com.ceviri.altyazi.kamera"
+  APK_NAME: "AltyaziKameraTablet"
 on:
   push:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Proje dosyalarini olustur
+      - name: Gradle dosyalari
         run: |
-          mkdir -p app/src/main/java/com/altyazi/tvalici
-
+          mkdir -p app/src/main/java/com/ceviri/altyazi
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
             repositories {
@@ -41,1032 +32,617 @@ jobs:
               mavenCentral()
             }
           }
-          rootProject.name = "AltyaziTVAlici"
+          rootProject.name = "CeviriAltyaziKamera"
           include(":app")
           EOF
-
           cat << 'EOF' > build.gradle.kts
           plugins {
             id("com.android.application") version "8.5.2" apply false
             id("org.jetbrains.kotlin.android") version "1.9.24" apply false
           }
           EOF
-
           cat << 'EOF' > gradle.properties
           android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx2g
+          org.gradle.jvmargs=-Xmx3g
           EOF
-
           cat << 'EOF' > app/build.gradle.kts
           plugins {
             id("com.android.application")
             id("org.jetbrains.kotlin.android")
           }
-
           android {
-            namespace = "com.altyazi.tvalici"
+            namespace = "com.ceviri.altyazi"
             compileSdk = 34
-
             defaultConfig {
-              applicationId = "com.altyazi.tvalici"
+              applicationId = "com.ceviri.altyazi.kamera"
               minSdk = 26
               targetSdk = 34
-              versionCode = 3
-              versionName = "2.1"
+              versionCode = 1
+              versionName = "1.0"
             }
-
             compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
               targetCompatibility = JavaVersion.VERSION_17
             }
-
             kotlinOptions {
               jvmTarget = "17"
             }
           }
-
           dependencies {
-            implementation("androidx.activity:activity-ktx:1.9.0")
+            val camerax = "1.3.4"
+            implementation("androidx.camera:camera-core:$camerax")
+            implementation("androidx.camera:camera-camera2:$camerax")
+            implementation("androidx.camera:camera-lifecycle:$camerax")
+            implementation("androidx.camera:camera-view:$camerax")
+            implementation("com.google.mlkit:text-recognition:16.0.0")
+            implementation("com.google.mlkit:translate:17.0.3")
+            implementation("com.google.mlkit:language-id:17.0.5")
           }
           EOF
-
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-            <uses-feature
-              android:name="android.software.leanback"
-              android:required="false" />
-
-            <uses-feature
-              android:name="android.hardware.touchscreen"
-              android:required="false" />
-
-            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
-            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-            <uses-permission android:name="android.permission.INTERNET"/>
-            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-            <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
-
-            <application
-              android:label="__APP_NAME__"
-              android:theme="@android:style/Theme.Material.NoActionBar">
-
-              <activity
-                android:name=".MainActivity"
-                android:exported="true"
-                android:screenOrientation="landscape">
-
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                  <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
-                </intent-filter>
-              </activity>
-
-              <service
-                android:name=".ReceiverOverlayService"
-                android:exported="false"
-                android:foregroundServiceType="specialUse">
-
-                <property
-                  android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                  android:value="Receive translated subtitles from tablet and display over TV HDMI"/>
-              </service>
-
-              <service
-                android:name=".ScreenCaptureTestService"
-                android:exported="false"
-                android:foregroundServiceType="mediaProjection"/>
-
-            </application>
+          <uses-feature android:name="android.hardware.camera" android:required="false"/>
+          <uses-permission android:name="android.permission.CAMERA"/>
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <application
+          android:label="__APP_NAME__"
+          android:theme="@android:style/Theme.Material.NoActionBar"
+          android:usesCleartextTraffic="true">
+          <activity
+          android:name=".MainActivity"
+          android:exported="true"
+          android:screenOrientation="sensorLandscape"
+          android:keepScreenOn="true">
+          <intent-filter>
+          <action android:name="android.intent.action.MAIN"/>
+          <category android:name="android.intent.category.LAUNCHER"/>
+          </intent-filter>
+          </activity>
+          </application>
           </manifest>
           EOF
-
-      - name: MainActivity.kt
+      - name: MainActivity
         run: |
-          cat << 'EOF' > app/src/main/java/com/altyazi/tvalici/MainActivity.kt
-          package com.altyazi.tvalici
+          cat << 'EOF' > app/src/main/java/com/ceviri/altyazi/MainActivity.kt
+          package com.ceviri.altyazi
 
-          import androidx.activity.ComponentActivity
-          import androidx.activity.result.contract.ActivityResultContracts
-          import android.content.Intent
-          import android.graphics.BitmapFactory
-          import android.media.projection.MediaProjectionManager
-          import android.net.Uri
-          import android.net.wifi.WifiManager
+          import android.Manifest
+          import android.app.Activity
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.graphics.Bitmap
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Matrix
+          import android.graphics.Paint
+          import android.graphics.RectF
           import android.os.Bundle
-          import android.provider.Settings
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.util.Size
           import android.view.Gravity
-          import android.view.ViewGroup
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
           import android.widget.Button
-          import android.widget.ImageView
+          import android.widget.EditText
+          import android.widget.FrameLayout
           import android.widget.LinearLayout
-          import android.widget.ScrollView
           import android.widget.TextView
           import android.widget.Toast
-          import java.io.File
-          import java.net.Inet4Address
-          import java.net.NetworkInterface
+          import androidx.camera.core.CameraSelector
+          import androidx.camera.core.ImageAnalysis
+          import androidx.camera.core.ImageProxy
+          import androidx.camera.core.Preview
+          import androidx.camera.lifecycle.ProcessCameraProvider
+          import androidx.camera.view.PreviewView
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.LifecycleOwner
+          import androidx.lifecycle.LifecycleRegistry
+          import com.google.mlkit.common.model.DownloadConditions
+          import com.google.mlkit.nl.languageid.LanguageIdentification
+          import com.google.mlkit.nl.translate.TranslateLanguage
+          import com.google.mlkit.nl.translate.Translation
+          import com.google.mlkit.nl.translate.Translator
+          import com.google.mlkit.nl.translate.TranslatorOptions
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.text.TextRecognition
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+          import org.json.JSONArray
+          import java.io.OutputStreamWriter
+          import java.io.PrintWriter
+          import java.net.HttpURLConnection
+          import java.net.Socket
+          import java.net.URL
+          import java.net.URLEncoder
+          import java.util.concurrent.Executors
 
-          class MainActivity : ComponentActivity() {
+          class RoiOverlayView(context: Context) : View(context) {
+              var box = RectF(0.15f, 0.55f, 0.85f, 0.85f)
+              private val borderPaint = Paint().apply {
+                  color = Color.rgb(46, 204, 113)
+                  style = Paint.Style.STROKE
+                  strokeWidth = 6f
+                  isAntiAlias = true
+              }
+              private val shadePaint = Paint().apply {
+                  color = Color.argb(95, 0, 0, 0)
+                  style = Paint.Style.FILL
+              }
+              private val handlePaint = Paint().apply {
+                  color = Color.rgb(46, 204, 113)
+                  style = Paint.Style.FILL
+              }
+              private var dragMode = 0 // 0=none, 1=move, 2=resizeBR
+              private var lastX = 0f
+              private var lastY = 0f
 
-              private lateinit var preview: ImageView
-              private lateinit var captureStatus: TextView
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val l = box.left * w
+                  val t = box.top * h
+                  val r = box.right * w
+                  val b = box.bottom * h
 
-              private val projectionManager by lazy {
-                  getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  // Kutunun dışını hafif karart
+                  canvas.drawRect(0f, 0f, w, t, shadePaint)
+                  canvas.drawRect(0f, b, w, h, shadePaint)
+                  canvas.drawRect(0f, t, l, b, shadePaint)
+                  canvas.drawRect(r, t, w, b, shadePaint)
+
+                  canvas.drawRect(l, t, r, b, borderPaint)
+                  canvas.drawCircle(r, b, 24f, handlePaint)
               }
 
-              private val captureLauncher =
-                  registerForActivityResult(
-                      ActivityResultContracts.StartActivityForResult()
-                  ) { result ->
-                      if (result.resultCode == RESULT_OK && result.data != null) {
-                          try {
-                              val serviceIntent = Intent(
-                                  this,
-                                  ScreenCaptureTestService::class.java
-                              ).apply {
-                                  putExtra(
-                                      ScreenCaptureTestService.EXTRA_RESULT_CODE,
-                                      result.resultCode
-                                  )
-                                  putExtra(
-                                      ScreenCaptureTestService.EXTRA_RESULT_DATA,
-                                      result.data
-                                  )
-                              }
-
-                              startForegroundService(serviceIntent)
-
-                              Toast.makeText(
-                                  this,
-                                  "Ekran yakalama baslatildi. Simdi HDMI'a gecebilirsin.",
-                                  Toast.LENGTH_LONG
-                              ).show()
-
-                              moveTaskToBack(true)
-
-                          } catch (e: Exception) {
-                              Toast.makeText(
-                                  this,
-                                  "Baslatma hatasi: ${e.message}",
-                                  Toast.LENGTH_LONG
-                              ).show()
+              override fun onTouchEvent(e: MotionEvent): Boolean {
+                  val w = width.toFloat().coerceAtLeast(1f)
+                  val h = height.toFloat().coerceAtLeast(1f)
+                  val nx = e.x / w
+                  val ny = e.y / h
+                  when (e.action) {
+                      MotionEvent.ACTION_DOWN -> {
+                          val dx = Math.abs(e.x - box.right * w)
+                          val dy = Math.abs(e.y - box.bottom * h)
+                          dragMode = if (dx < 80f && dy < 80f) 2
+                          else if (nx in box.left..box.right && ny in box.top..box.bottom) 1
+                          else 0
+                          lastX = nx
+                          lastY = ny
+                          return dragMode != 0
+                      }
+                      MotionEvent.ACTION_MOVE -> {
+                          val dx = nx - lastX
+                          val dy = ny - lastY
+                          lastX = nx
+                          lastY = ny
+                          if (dragMode == 1) {
+                              val bw = box.width()
+                              val bh = box.height()
+                              val nl = (box.left + dx).coerceIn(0f, 1f - bw)
+                              val nt = (box.top + dy).coerceIn(0f, 1f - bh)
+                              box.set(nl, nt, nl + bw, nt + bh)
+                              invalidate()
+                          } else if (dragMode == 2) {
+                              val nr = (box.right + dx).coerceIn(box.left + 0.15f, 1f)
+                              val nb = (box.bottom + dy).coerceIn(box.top + 0.10f, 1f)
+                              box.set(box.left, box.top, nr, nb)
+                              invalidate()
                           }
-                      } else {
-                          captureStatus.text = "Ekran yakalama izni verilmedi."
+                          return dragMode != 0
+                      }
+                      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                          dragMode = 0
+                          return true
                       }
                   }
-
-              private fun localIp(): String {
-                  try {
-                      val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-                      val ipInt = wm.connectionInfo?.ipAddress ?: 0
-
-                      if (ipInt != 0) {
-                          return String.format(
-                              "%d.%d.%d.%d",
-                              ipInt and 0xff,
-                              ipInt shr 8 and 0xff,
-                              ipInt shr 16 and 0xff,
-                              ipInt shr 24 and 0xff
-                          )
-                      }
-                  } catch (_: Exception) {}
-
-                  try {
-                      val ifaces = NetworkInterface.getNetworkInterfaces()
-
-                      while (ifaces.hasMoreElements()) {
-                          val addrs = ifaces.nextElement().inetAddresses
-
-                          while (addrs.hasMoreElements()) {
-                              val a = addrs.nextElement()
-
-                              if (!a.isLoopbackAddress && a is Inet4Address) {
-                                  return a.hostAddress ?: "Bilinmiyor"
-                              }
-                          }
-                      }
-                  } catch (_: Exception) {}
-
-                  return "Bilinmiyor"
+                  return false
               }
+          }
+
+          class MainActivity : Activity(), LifecycleOwner {
+              private val lifecycleRegistry = LifecycleRegistry(this)
+              override val lifecycle: Lifecycle get() = lifecycleRegistry
+
+              private lateinit var previewView: PreviewView
+              private lateinit var roiView: RoiOverlayView
+              private lateinit var statusTv: TextView
+              private lateinit var ocrTv: TextView
+              private lateinit var trTv: TextView
+              private lateinit var ipInput: EditText
+              private lateinit var toggleBtn: Button
+
+              private val cameraExecutor = Executors.newSingleThreadExecutor()
+              private val netExecutor = Executors.newCachedThreadPool()
+              private val mainHandler = Handler(Looper.getMainLooper())
+
+              private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+              private val translators = HashMap<String, Translator>()
+              private val cache = HashMap<String, String>()
+
+              @Volatile private var scanning = false
+              @Volatile private var busy = false
+              private var lastRunAt = 0L
+              private var lastOcr = ""
+              private var lastSent = ""
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  lifecycleRegistry.currentState = Lifecycle.State.CREATED
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-                  val ip = localIp()
+                  val sp = getSharedPreferences("cfg", Context.MODE_PRIVATE)
 
-                  val layout = LinearLayout(this)
-                  layout.orientation = LinearLayout.VERTICAL
-                  layout.gravity = Gravity.CENTER
-                  layout.setPadding(50, 30, 50, 30)
+                  val root = FrameLayout(this)
+                  previewView = PreviewView(this).apply {
+                      scaleType = PreviewView.ScaleType.FILL_CENTER
+                  }
+                  root.addView(previewView, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT))
 
-                  val title = TextView(this)
-                  title.text = "Altyazi TV Alici"
-                  title.textSize = 26f
-                  title.gravity = Gravity.CENTER
-                  title.setPadding(0, 0, 0, 20)
+                  roiView = RoiOverlayView(this)
+                  roiView.box = RectF(
+                      sp.getFloat("rl", 0.15f),
+                      sp.getFloat("rt", 0.55f),
+                      sp.getFloat("rr", 0.85f),
+                      sp.getFloat("rb", 0.85f)
+                  )
+                  root.addView(roiView, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT))
 
-                  val ipInfo = TextView(this)
-                  ipInfo.text =
-                      "TV IP Adresi: $ip   |   Port: 8765\nBu IP adresini tabletteki uygulamaya gir."
-                  ipInfo.textSize = 20f
-                  ipInfo.gravity = Gravity.CENTER
-                  ipInfo.setPadding(0, 0, 0, 20)
+                  // Üst kontrol barı
+                  val topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setBackgroundColor(Color.argb(180, 0, 0, 0))
+                      setPadding(24, 16, 24, 16)
+                  }
 
-                  val btnPerm = Button(this)
-                  btnPerm.text = "1. Ustte Gorunme Izni Ver"
-                  btnPerm.textSize = 18f
+                  ipInput = EditText(this).apply {
+                      hint = "TV IP (ör: 192.168.1.45)"
+                      setText(sp.getString("tv_ip", "") ?: "")
+                      setTextColor(Color.WHITE)
+                      setHintTextColor(Color.LTGRAY)
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
 
-                  btnPerm.setOnClickListener {
-                      if (!Settings.canDrawOverlays(this)) {
-                          startActivity(
-                              Intent(
-                                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                  Uri.parse("package:$packageName")
-                              )
-                          )
-                      } else {
-                          Toast.makeText(
-                              this,
-                              "Izin zaten acik",
-                              Toast.LENGTH_SHORT
-                          ).show()
+                  val saveBtn = Button(this).apply {
+                      text = "IP Kaydet"
+                      setOnClickListener {
+                          val ip = ipInput.text.toString().trim()
+                          sp.edit().putString("tv_ip", ip).apply()
+                          saveRoi()
+                          Toast.makeText(this@MainActivity, if (ip.isEmpty()) "TV IP temizlendi" else "Kaydedildi: $ip", Toast.LENGTH_SHORT).show()
                       }
                   }
 
-                  val btnStart = Button(this)
-                  btnStart.text = "2. Aliciyi Baslat ve HDMI'a Gec"
-                  btnStart.textSize = 18f
-
-                  btnStart.setOnClickListener {
-                      if (!Settings.canDrawOverlays(this)) {
-                          Toast.makeText(
-                              this,
-                              "Once ustte gorunme izni ver",
-                              Toast.LENGTH_LONG
-                          ).show()
-                          return@setOnClickListener
+                  toggleBtn = Button(this).apply {
+                      text = "Taramayı Başlat"
+                      setOnClickListener {
+                          saveRoi()
+                          val ip = ipInput.text.toString().trim()
+                          sp.edit().putString("tv_ip", ip).apply()
+                          scanning = !scanning
+                          text = if (scanning) "Durdur" else "Taramayı Başlat"
+                          statusTv.text = if (scanning) "Durum: Kamera okuyor..." else "Durum: Duraklatıldı"
+                          if (!scanning) {
+                              lastOcr = ""
+                          }
                       }
-
-                      startForegroundService(
-                          Intent(this, ReceiverOverlayService::class.java)
-                      )
-
-                      Toast.makeText(
-                          this,
-                          "Alici basladi ($ip:8765)",
-                          Toast.LENGTH_LONG
-                      ).show()
-
-                      moveTaskToBack(true)
                   }
 
-                  val btnStop = Button(this)
-                  btnStop.text = "3. Aliciyi Durdur"
-                  btnStop.textSize = 18f
+                  topBar.addView(ipInput)
+                  topBar.addView(saveBtn)
+                  topBar.addView(toggleBtn)
+                  root.addView(topBar, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP))
 
-                  btnStop.setOnClickListener {
-                      stopService(
-                          Intent(this, ReceiverOverlayService::class.java)
-                      )
-
-                      Toast.makeText(
-                          this,
-                          "Alici durduruldu",
-                          Toast.LENGTH_SHORT
-                      ).show()
+                  // Alt bilgi paneli
+                  val bottomBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.argb(185, 0, 0, 0))
+                      setPadding(24, 14, 24, 14)
                   }
-
-                  val divider = TextView(this)
-                  divider.text = "------------------------------"
-                  divider.textSize = 20f
-                  divider.gravity = Gravity.CENTER
-                  divider.setPadding(0, 15, 0, 15)
-
-                  val testTitle = TextView(this)
-                  testTitle.text = "HDMI EKRAN YAKALAMA TESTI"
-                  testTitle.textSize = 23f
-                  testTitle.gravity = Gravity.CENTER
-                  testTitle.setPadding(0, 10, 0, 10)
-
-                  val testInfo = TextView(this)
-                  testInfo.text =
-                      "Bu test TV ekranini yakalamayi dener. Izin verdikten sonra HDMI'a gec."
-                  testInfo.textSize = 17f
-                  testInfo.gravity = Gravity.CENTER
-                  testInfo.setPadding(0, 0, 0, 10)
-
-                  val btnCapture = Button(this)
-                  btnCapture.text = "4. Ekran Yakalama Testini Baslat"
-                  btnCapture.textSize = 18f
-
-                  btnCapture.setOnClickListener {
-                      captureLauncher.launch(
-                          projectionManager.createScreenCaptureIntent()
-                      )
+                  statusTv = TextView(this).apply {
+                      text = "Durum: Hazır (yeşil kutuyu TV altyazısına hizala)"
+                      setTextColor(Color.rgb(46, 204, 113))
+                      textSize = 14f
                   }
-
-                  val btnStopCapture = Button(this)
-                  btnStopCapture.text = "5. Ekran Yakalama Testini Durdur"
-                  btnStopCapture.textSize = 18f
-
-                  btnStopCapture.setOnClickListener {
-                      stopService(
-                          Intent(this, ScreenCaptureTestService::class.java)
-                      )
-
-                      captureStatus.text = "Ekran yakalama durduruldu."
-
-                      Toast.makeText(
-                          this,
-                          "Test durduruldu",
-                          Toast.LENGTH_SHORT
-                      ).show()
+                  ocrTv = TextView(this).apply {
+                      text = "Okunan: -"
+                      setTextColor(Color.LTGRAY)
+                      textSize = 13f
+                      maxLines = 2
                   }
+                  trTv = TextView(this).apply {
+                      text = "Çeviri: -"
+                      setTextColor(Color.WHITE)
+                      textSize = 17f
+                      maxLines = 2
+                  }
+                  bottomBar.addView(statusTv)
+                  bottomBar.addView(ocrTv)
+                  bottomBar.addView(trTv)
+                  root.addView(bottomBar, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.BOTTOM))
 
-                  captureStatus = TextView(this)
-                  captureStatus.textSize = 18f
-                  captureStatus.gravity = Gravity.CENTER
-                  captureStatus.setPadding(0, 15, 0, 15)
+                  setContentView(root)
 
-                  preview = ImageView(this)
-                  preview.adjustViewBounds = true
-                  preview.scaleType = ImageView.ScaleType.FIT_CENTER
-                  preview.setBackgroundColor(0xFF333333.toInt())
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                      startCamera()
+                  } else {
+                      requestPermissions(arrayOf(Manifest.permission.CAMERA), 1001)
+                  }
+              }
 
-                  val lp = LinearLayout.LayoutParams(
-                      660,
-                      LinearLayout.LayoutParams.WRAP_CONTENT
-                  )
-                  lp.setMargins(0, 8, 0, 8)
+              private fun saveRoi() {
+                  getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                      .putFloat("rl", roiView.box.left)
+                      .putFloat("rt", roiView.box.top)
+                      .putFloat("rr", roiView.box.right)
+                      .putFloat("rb", roiView.box.bottom)
+                      .apply()
+              }
 
-                  layout.addView(title)
-                  layout.addView(ipInfo)
-                  layout.addView(btnPerm, lp)
-                  layout.addView(btnStart, lp)
-                  layout.addView(btnStop, lp)
-                  layout.addView(divider)
-                  layout.addView(testTitle)
-                  layout.addView(testInfo)
-                  layout.addView(btnCapture, lp)
-                  layout.addView(btnStopCapture, lp)
-                  layout.addView(captureStatus)
+              override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                      startCamera()
+                  } else {
+                      Toast.makeText(this, "Kamera izni gerekli", Toast.LENGTH_LONG).show()
+                  }
+              }
 
-                  layout.addView(
-                      preview,
-                      LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          420
-                      )
-                  )
+              private fun startCamera() {
+                  val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+                  cameraProviderFuture.addListener({
+                      val provider = cameraProviderFuture.get()
+                      val preview = Preview.Builder().build().also {
+                          it.setSurfaceProvider(previewView.surfaceProvider)
+                      }
+                      val analysis = ImageAnalysis.Builder()
+                          .setTargetResolution(Size(1280, 720))
+                          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                          .build()
+                      analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                          processFrame(imageProxy)
+                      }
+                      try {
+                          provider.unbindAll()
+                          provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                      } catch (e: Exception) {
+                          statusTv.text = "Kamera açılamadı: ${e.message}"
+                      }
+                  }, ContextCompat.getMainExecutor(this))
+              }
 
-                  val scroll = ScrollView(this)
-                  scroll.addView(layout)
-                  setContentView(scroll)
+              private fun processFrame(proxy: ImageProxy) {
+                  val now = SystemClock.uptimeMillis()
+                  if (!scanning || busy || now - lastRunAt < 650L) {
+                      proxy.close()
+                      return
+                  }
+                  busy = true
+                  lastRunAt = now
+                  try {
+                      val bmp = proxy.toBitmap()
+                      val rot = proxy.imageInfo.rotationDegrees
+                      val rotated = if (rot != 0) {
+                          val m = Matrix().apply { postRotate(rot.toFloat()) }
+                          Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also {
+                              if (it != bmp) bmp.recycle()
+                          }
+                      } else bmp
+
+                      val box = roiView.box
+                      val x = (rotated.width * box.left).toInt().coerceIn(0, rotated.width - 10)
+                      val y = (rotated.height * box.top).toInt().coerceIn(0, rotated.height - 10)
+                      val w = (rotated.width * box.width()).toInt().coerceIn(10, rotated.width - x)
+                      val h = (rotated.height * box.height()).toInt().coerceIn(10, rotated.height - y)
+                      val crop = Bitmap.createBitmap(rotated, x, y, w, h)
+                      rotated.recycle()
+
+                      recognizer.process(InputImage.fromBitmap(crop, 0))
+                          .addOnSuccessListener { res ->
+                              crop.recycle()
+                              val raw = res.textBlocks.joinToString(" ") { b ->
+                                  b.lines.joinToString(" ") { it.text.trim() }
+                              }.replace(Regex("\\s+"), " ").trim()
+
+                              if (raw.length < 4 || similar(raw, lastOcr)) {
+                                  busy = false
+                                  return@addOnSuccessListener
+                              }
+                              lastOcr = raw
+                              mainHandler.post { ocrTv.text = "Okunan: $raw" }
+                              translateAndSend(raw)
+                          }
+                          .addOnFailureListener {
+                              crop.recycle()
+                              busy = false
+                          }
+                  } catch (_: Exception) {
+                      busy = false
+                  } finally {
+                      proxy.close()
+                  }
+              }
+
+              private fun translateAndSend(text: String) {
+                  val cached = cache[text]
+                  if (cached != null) {
+                      showAndSend(cached)
+                      return
+                  }
+                  netExecutor.execute {
+                      val out = try { googleTranslate(text) } catch (_: Exception) { null }
+                      mainHandler.post {
+                          if (out != null && out.isNotEmpty()) {
+                              if (cache.size > 200) cache.clear()
+                              cache[text] = out
+                              showAndSend(out)
+                          } else {
+                              offlineTranslate(text)
+                          }
+                      }
+                  }
+              }
+
+              private fun googleTranslate(text: String): String? {
+                  val q = URLEncoder.encode(text, "UTF-8")
+                  val url = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=$q")
+                  val c = url.openConnection() as HttpURLConnection
+                  c.connectTimeout = 4000
+                  c.readTimeout = 4000
+                  c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                  try {
+                      if (c.responseCode != 200) return null
+                      val body = c.inputStream.bufferedReader().use { it.readText() }
+                      val arr = JSONArray(body)
+                      val segs = arr.getJSONArray(0)
+                      val sb = StringBuilder()
+                      for (i in 0 until segs.length()) {
+                          val seg = segs.optJSONArray(i) ?: continue
+                          sb.append(seg.optString(0, ""))
+                      }
+                      if (arr.optString(2, "") == "tr") return ""
+                      val r = sb.toString().trim()
+                      return if (r.isEmpty()) null else r
+                  } finally {
+                      c.disconnect()
+                  }
+              }
+
+              private fun offlineTranslate(text: String) {
+                  LanguageIdentification.getClient().identifyLanguage(text)
+                      .addOnSuccessListener { code ->
+                          val src = if (code == "und") TranslateLanguage.ENGLISH else TranslateLanguage.fromLanguageTag(code)
+                          if (src == null || src == TranslateLanguage.TURKISH) {
+                              busy = false
+                              return@addOnSuccessListener
+                          }
+                          val tr = translators.getOrPut(src) {
+                              Translation.getClient(
+                                  TranslatorOptions.Builder()
+                                      .setSourceLanguage(src)
+                                      .setTargetLanguage(TranslateLanguage.TURKISH)
+                                      .build())
+                          }
+                          tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                              .addOnSuccessListener {
+                                  tr.translate(text)
+                                      .addOnSuccessListener { out -> showAndSend(out) }
+                                      .addOnFailureListener { busy = false }
+                              }
+                              .addOnFailureListener { busy = false }
+                      }
+                      .addOnFailureListener { busy = false }
+              }
+
+              private fun showAndSend(translated: String) {
+                  val clean = translated.trim()
+                  trTv.text = "Çeviri: $clean"
+                  sendToTv(clean)
+                  busy = false
+              }
+
+              private fun sendToTv(translated: String) {
+                  val ip = getSharedPreferences("cfg", Context.MODE_PRIVATE).getString("tv_ip", "")?.trim() ?: ""
+                  if (ip.isEmpty() || translated == lastSent) return
+                  lastSent = translated
+                  netExecutor.execute {
+                      var sent = false
+                      try {
+                          val url = URL("http://$ip:8765/")
+                          val conn = url.openConnection() as HttpURLConnection
+                          conn.requestMethod = "POST"
+                          conn.connectTimeout = 1500
+                          conn.readTimeout = 1500
+                          conn.doOutput = true
+                          conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                          val body = "text=" + URLEncoder.encode(translated, "UTF-8")
+                          conn.outputStream.use { os -> os.write(body.toByteArray(Charsets.UTF_8)) }
+                          if (conn.responseCode == 200) sent = true
+                          conn.disconnect()
+                      } catch (_: Exception) {}
+                      if (!sent) {
+                          try {
+                              Socket(ip, 8765).use { s ->
+                                  s.soTimeout = 1500
+                                  val pw = PrintWriter(OutputStreamWriter(s.getOutputStream(), "UTF-8"), true)
+                                  pw.println(translated)
+                              }
+                          } catch (_: Exception) {}
+                      }
+                  }
+              }
+
+              private fun norm(s: String): String =
+                  s.lowercase().replace(Regex("[^a-z0-9çğıöşü ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+              private fun similar(a: String, b: String): Boolean {
+                  if (a.isEmpty() || b.isEmpty()) return false
+                  val x = norm(a)
+                  val y = norm(b)
+                  if (x == y) return true
+                  val mx = Math.max(x.length, y.length)
+                  if (mx == 0 || Math.abs(x.length - y.length) * 4 > mx) return false
+                  var prev = IntArray(y.length + 1) { it }
+                  var cur = IntArray(y.length + 1)
+                  for (i in 1..x.length) {
+                      cur[0] = i
+                      for (j in 1..y.length) {
+                          val cost = if (x[i - 1] == y[j - 1]) 0 else 1
+                          cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                      }
+                      val tmp = prev; prev = cur; cur = tmp
+                  }
+                  return 1f - prev[y.length].toFloat() / mx >= 0.82f
               }
 
               override fun onResume() {
                   super.onResume()
-                  loadPreview()
+                  lifecycleRegistry.currentState = Lifecycle.State.RESUMED
               }
 
-              private fun loadPreview() {
-                  val prefs = getSharedPreferences("capture_test", MODE_PRIVATE)
-
-                  captureStatus.text = prefs.getString(
-                      "status",
-                      "Henuz ekran yakalama testi yapilmadi."
-                  )
-
-                  val file = File(filesDir, "screen_test.png")
-
-                  if (file.exists()) {
-                      val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-
-                      if (bitmap != null) {
-                          preview.setImageBitmap(bitmap)
-                      }
-                  }
-              }
-          }
-          EOF
-
-      - name: ReceiverOverlayService.kt
-        run: |
-          cat << 'EOF' > app/src/main/java/com/altyazi/tvalici/ReceiverOverlayService.kt
-          package com.altyazi.tvalici
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.drawable.GradientDrawable
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import android.view.Gravity
-          import android.view.View
-          import android.view.WindowManager
-          import android.widget.TextView
-          import java.io.BufferedReader
-          import java.io.InputStreamReader
-          import java.io.OutputStreamWriter
-          import java.io.PrintWriter
-          import java.net.ServerSocket
-          import java.net.URLDecoder
-          import java.util.concurrent.Executors
-
-          class ReceiverOverlayService : Service() {
-
-              private lateinit var wm: WindowManager
-              private var subView: TextView? = null
-              private val mainHandler = Handler(Looper.getMainLooper())
-              private val pool = Executors.newCachedThreadPool()
-
-              @Volatile
-              private var active = true
-
-              private var server: ServerSocket? = null
-              private var hideTask: Runnable? = null
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onCreate() {
-                  super.onCreate()
-                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                  startFg()
-                  createSubView()
-                  startServer()
-              }
-
-              private fun startFg() {
-                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-                  nm.createNotificationChannel(
-                      NotificationChannel(
-                          "tvalici",
-                          "TV Altyazi Alicisi",
-                          NotificationManager.IMPORTANCE_LOW
-                      )
-                  )
-
-                  val n = Notification.Builder(this, "tvalici")
-                      .setContentTitle("__APP_NAME__")
-                      .setContentText("Port 8765 uzerinden tablet bekleniyor")
-                      .setSmallIcon(android.R.drawable.ic_menu_search)
-                      .build()
-
-                  startForeground(1, n)
-              }
-
-              private fun createSubView() {
-                  val tv = TextView(this)
-                  tv.text = "TV Alici Hazir - Tabletten ceviri bekleniyor..."
-                  tv.setTextColor(Color.WHITE)
-                  tv.textSize = 24f
-                  tv.gravity = Gravity.CENTER
-                  tv.setShadowLayer(4f, 0f, 0f, Color.BLACK)
-                  tv.setPadding(36, 18, 36, 18)
-
-                  val bg = GradientDrawable()
-                  bg.setColor(Color.argb(230, 0, 0, 0))
-                  bg.cornerRadius = 16f
-
-                  tv.background = bg
-                  tv.visibility = View.VISIBLE
-
-                  val lp = WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                      PixelFormat.TRANSLUCENT
-                  )
-
-                  lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                  lp.y = 70
-
-                  wm.addView(tv, lp)
-                  subView = tv
-
-                  hideTask = Runnable {
-                      subView?.visibility = View.GONE
-                  }
-
-                  mainHandler.postDelayed(hideTask!!, 5000L)
-              }
-
-              private fun showLine(line: String) {
-                  val clean = line.trim()
-                  if (clean.isEmpty()) return
-
-                  mainHandler.post {
-                      hideTask?.let {
-                          mainHandler.removeCallbacks(it)
-                      }
-
-                      subView?.text = clean
-                      subView?.visibility = View.VISIBLE
-
-                      val next = Runnable {
-                          subView?.visibility = View.GONE
-                      }
-
-                      hideTask = next
-                      mainHandler.postDelayed(next, 9000L)
-                  }
-              }
-
-              private fun startServer() {
-                  pool.execute {
-                      try {
-                          val ss = ServerSocket(8765)
-                          server = ss
-
-                          while (active) {
-                              val sock = try {
-                                  ss.accept()
-                              } catch (_: Exception) {
-                                  null
-                              } ?: continue
-
-                              pool.execute {
-                                  try {
-                                      sock.soTimeout = 3000
-
-                                      val reader = BufferedReader(
-                                          InputStreamReader(
-                                              sock.getInputStream(),
-                                              "UTF-8"
-                                          )
-                                      )
-
-                                      val firstLine = reader.readLine() ?: ""
-                                      var payload = ""
-
-                                      if (firstLine.startsWith("POST ")) {
-                                          var contentLen = 0
-                                          var h = reader.readLine()
-
-                                          while (h != null && h.isNotEmpty()) {
-                                              if (h.lowercase().startsWith("content-length:")) {
-                                                  contentLen = h.substringAfter(":")
-                                                      .trim()
-                                                      .toIntOrNull() ?: 0
-                                              }
-                                              h = reader.readLine()
-                                          }
-
-                                          if (contentLen > 0) {
-                                              val buf = CharArray(
-                                                  contentLen.coerceAtMost(8192)
-                                              )
-
-                                              var total = 0
-
-                                              while (total < buf.size) {
-                                                  val r = reader.read(
-                                                      buf,
-                                                      total,
-                                                      buf.size - total
-                                                  )
-
-                                                  if (r <= 0) break
-                                                  total += r
-                                              }
-
-                                              val rawBody = String(buf, 0, total)
-
-                                              payload = if (rawBody.startsWith("text=")) {
-                                                  URLDecoder.decode(
-                                                      rawBody.removePrefix("text="),
-                                                      "UTF-8"
-                                                  )
-                                              } else {
-                                                  rawBody
-                                              }
-                                          }
-                                      } else {
-                                          payload = firstLine
-                                      }
-
-                                      if (payload.isNotBlank()) {
-                                          showLine(payload)
-                                      }
-
-                                      val pw = PrintWriter(
-                                          OutputStreamWriter(
-                                              sock.getOutputStream(),
-                                              "UTF-8"
-                                          ),
-                                          true
-                                      )
-
-                                      pw.println(
-                                          "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
-                                      )
-
-                                      sock.close()
-
-                                  } catch (_: Exception) {
-                                      try {
-                                          sock.close()
-                                      } catch (_: Exception) {}
-                                  }
-                              }
-                          }
-                      } catch (_: Exception) {}
-                  }
+              override fun onPause() {
+                  lifecycleRegistry.currentState = Lifecycle.State.STARTED
+                  super.onPause()
               }
 
               override fun onDestroy() {
-                  active = false
-
-                  hideTask?.let {
-                      mainHandler.removeCallbacks(it)
-                  }
-
-                  try {
-                      server?.close()
-                  } catch (_: Exception) {}
-
-                  pool.shutdownNow()
-
-                  try {
-                      subView?.let {
-                          wm.removeView(it)
-                      }
-                  } catch (_: Exception) {}
-
+                  lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+                  saveRoi()
+                  cameraExecutor.shutdownNow()
+                  netExecutor.shutdownNow()
+                  recognizer.close()
+                  for (t in translators.values) t.close()
                   super.onDestroy()
               }
           }
           EOF
-
-      - name: ScreenCaptureTestService.kt
+      - name: Adi uygula
         run: |
-          cat << 'EOF' > app/src/main/java/com/altyazi/tvalici/ScreenCaptureTestService.kt
-          package com.altyazi.tvalici
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.ServiceInfo
-          import android.graphics.Bitmap
-          import android.graphics.PixelFormat
-          import android.hardware.display.DisplayManager
-          import android.hardware.display.VirtualDisplay
-          import android.media.ImageReader
-          import android.media.projection.MediaProjection
-          import android.media.projection.MediaProjectionManager
-          import android.os.Build
-          import android.os.Handler
-          import android.os.HandlerThread
-          import android.os.IBinder
-          import android.os.SystemClock
-          import android.util.DisplayMetrics
-          import android.view.WindowManager
-          import java.io.File
-          import java.io.FileOutputStream
-
-          class ScreenCaptureTestService : Service() {
-
-              companion object {
-                  const val EXTRA_RESULT_CODE = "result_code"
-                  const val EXTRA_RESULT_DATA = "result_data"
-                  const val ACTION_STOP = "stop_capture_test"
-              }
-
-              private var projection: MediaProjection? = null
-              private var imageReader: ImageReader? = null
-              private var virtualDisplay: VirtualDisplay? = null
-              private var workerThread: HandlerThread? = null
-              private var workerHandler: Handler? = null
-
-              @Volatile
-              private var lastSavedAt = 0L
-
-              private val projectionCallback =
-                  object : MediaProjection.Callback() {
-                      override fun onStop() {
-                          saveStatus("Ekran yakalama sistemi durdurdu.")
-                          stopSelf()
-                      }
-                  }
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onStartCommand(
-                  intent: Intent?,
-                  flags: Int,
-                  startId: Int
-              ): Int {
-
-                  if (intent?.action == ACTION_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-
-                  if (projection != null) {
-                      return START_NOT_STICKY
-                  }
-
-                  val resultCode = intent?.getIntExtra(
-                      EXTRA_RESULT_CODE,
-                      0
-                  ) ?: 0
-
-                  val resultData = if (Build.VERSION.SDK_INT >= 33) {
-                      intent?.getParcelableExtra(
-                          EXTRA_RESULT_DATA,
-                          Intent::class.java
-                      )
-                  } else {
-                      @Suppress("DEPRECATION")
-                      intent?.getParcelableExtra<Intent>(
-                          EXTRA_RESULT_DATA
-                      )
-                  }
-
-                  if (resultData == null || resultCode == 0) {
-                      saveStatus("Ekran yakalama izni bilgisi bulunamadi.")
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-
-                  try {
-                      startCaptureForeground()
-                      startProjection(resultCode, resultData)
-                  } catch (e: Exception) {
-                      saveStatus(
-                          "Yakalama hatasi: ${e.javaClass.simpleName}: ${e.message}"
-                      )
-                      stopSelf()
-                  }
-
-                  return START_NOT_STICKY
-              }
-
-              private fun startCaptureForeground() {
-                  val nm = getSystemService(
-                      Context.NOTIFICATION_SERVICE
-                  ) as NotificationManager
-
-                  nm.createNotificationChannel(
-                      NotificationChannel(
-                          "capture_test",
-                          "Ekran Yakalama Testi",
-                          NotificationManager.IMPORTANCE_LOW
-                      )
-                  )
-
-                  val notification = Notification.Builder(
-                      this,
-                      "capture_test"
-                  )
-                      .setContentTitle("Ekran Yakalama Testi")
-                      .setContentText("TV ekrani yakalaniyor")
-                      .setSmallIcon(android.R.drawable.ic_menu_camera)
-                      .build()
-
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                      startForeground(
-                          2,
-                          notification,
-                          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                      )
-                  } else {
-                      startForeground(2, notification)
-                  }
-              }
-
-              private fun startProjection(
-                  resultCode: Int,
-                  resultData: Intent
-              ) {
-                  val manager = getSystemService(
-                      Context.MEDIA_PROJECTION_SERVICE
-                  ) as MediaProjectionManager
-
-                  projection = manager.getMediaProjection(
-                      resultCode,
-                      resultData
-                  )
-
-                  val p = projection
-                      ?: throw IllegalStateException("MediaProjection olusturulamadi")
-
-                  workerThread = HandlerThread("TVScreenCapture")
-                  workerThread?.start()
-
-                  workerHandler = Handler(
-                      workerThread!!.looper
-                  )
-
-                  p.registerCallback(
-                      projectionCallback,
-                      workerHandler
-                  )
-
-                  val metrics = DisplayMetrics()
-
-                  @Suppress("DEPRECATION")
-                  val wm = getSystemService(
-                      Context.WINDOW_SERVICE
-                  ) as WindowManager
-
-                  @Suppress("DEPRECATION")
-                  wm.defaultDisplay.getRealMetrics(metrics)
-
-                  val width = metrics.widthPixels
-                  val height = metrics.heightPixels
-                  val density = metrics.densityDpi
-
-                  if (width <= 0 || height <= 0) {
-                      throw IllegalStateException("Ekran boyutu okunamadi")
-                  }
-
-                  imageReader = ImageReader.newInstance(
-                      width,
-                      height,
-                      PixelFormat.RGBA_8888,
-                      2
-                  )
-
-                  imageReader?.setOnImageAvailableListener(
-                      { reader ->
-                          captureFrame(reader, width, height)
-                      },
-                      workerHandler
-                  )
-
-                  virtualDisplay = p.createVirtualDisplay(
-                      "TVScreenCaptureTest",
-                      width,
-                      height,
-                      density,
-                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                      imageReader!!.surface,
-                      null,
-                      workerHandler
-                  )
-
-                  saveStatus(
-                      "Ekran yakalama aktif. HDMI goruntusu bekleniyor..."
-                  )
-              }
-
-              private fun captureFrame(
-                  reader: ImageReader,
-                  width: Int,
-                  height: Int
-              ) {
-                  val image = try {
-                      reader.acquireLatestImage()
-                  } catch (_: Exception) {
-                      null
-                  } ?: return
-
-                  try {
-                      val now = SystemClock.elapsedRealtime()
-
-                      if (now - lastSavedAt < 1000L) {
-                          return
-                      }
-
-                      val plane = image.planes[0]
-                      val buffer = plane.buffer
-                      val pixelStride = plane.pixelStride
-                      val rowStride = plane.rowStride
-
-                      val rowPadding =
-                          rowStride - pixelStride * width
-
-                      val paddedWidth =
-                          width + rowPadding / pixelStride
-
-                      val fullBitmap = Bitmap.createBitmap(
-                          paddedWidth,
-                          height,
-                          Bitmap.Config.ARGB_8888
-                      )
-
-                      buffer.rewind()
-                      fullBitmap.copyPixelsFromBuffer(buffer)
-
-                      val croppedBitmap = Bitmap.createBitmap(
-                          fullBitmap,
-                          0,
-                          0,
-                          width,
-                          height
-                      )
-
-                      val output = File(
-                          filesDir,
-                          "screen_test.png"
-                      )
-
-                      FileOutputStream(output).use { stream ->
-                          croppedBitmap.compress(
-                              Bitmap.CompressFormat.PNG,
-                              100,
-                              stream
-                          )
-                      }
-
-                      fullBitmap.recycle()
-
-                      if (croppedBitmap !== fullBitmap) {
-                          croppedBitmap.recycle()
-                      }
-
-                      lastSavedAt = now
-
-                      saveStatus(
-                          "Goruntu alindi: ${width}x${height}. Son goruntu kaydedildi."
-                      )
-
-                  } catch (e: Exception) {
-                      saveStatus(
-                          "Goruntu isleme hatasi: ${e.message}"
-                      )
-                  } finally {
-                      image.close()
-                  }
-              }
-
-              private fun saveStatus(message: String) {
-                  getSharedPreferences(
-                      "capture_test",
-                      Context.MODE_PRIVATE
-                  ).edit()
-                      .putString("status", message)
-                      .apply()
-              }
-
-              override fun onDestroy() {
-                  try {
-                      virtualDisplay?.release()
-                  } catch (_: Exception) {}
-
-                  try {
-                      imageReader?.setOnImageAvailableListener(
-                          null,
-                          null
-                      )
-                      imageReader?.close()
-                  } catch (_: Exception) {}
-
-                  try {
-                      projection?.unregisterCallback(
-                          projectionCallback
-                      )
-                      projection?.stop()
-                  } catch (_: Exception) {}
-
-                  workerThread?.quitSafely()
-
-                  saveStatus("Ekran yakalama durduruldu.")
-
-                  super.onDestroy()
-              }
-          }
-          EOF
-
-      - name: Isimleri uygula
-        run: |
-          sed -i "s/__APP_ID__/${APP_ID}/g" app/build.gradle.kts
-          sed -i "s/__APP_NAME__/${APP_NAME}/g" app/src/main/AndroidManifest.xml app/src/main/java/com/altyazi/tvalici/ReceiverOverlayService.kt
-
+          sed -i "s/__APP_NAME__/${APP_NAME}/g" app/src/main/AndroidManifest.xml
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
-      - name: APK Derle
+      - name: Derle
         run: gradle assembleDebug --no-daemon
-
-      - name: APK Adini Degistir
+      - name: APK adini degistir
         run: mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/${APK_NAME}.apk"
-
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APK_NAME }}
           path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
+run-name: tablet kamera
