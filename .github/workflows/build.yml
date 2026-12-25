@@ -114,9 +114,12 @@ jobs:
           import android.graphics.Bitmap
           import android.graphics.Canvas
           import android.graphics.Color
+          import android.graphics.ImageFormat
           import android.graphics.Matrix
           import android.graphics.Paint
+          import android.graphics.Rect
           import android.graphics.RectF
+          import android.graphics.YuvImage
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
@@ -152,6 +155,7 @@ jobs:
           import com.google.mlkit.vision.text.TextRecognition
           import com.google.mlkit.vision.text.latin.TextRecognizerOptions
           import org.json.JSONArray
+          import java.io.ByteArrayOutputStream
           import java.io.OutputStreamWriter
           import java.io.PrintWriter
           import java.net.HttpURLConnection
@@ -176,7 +180,7 @@ jobs:
                   color = Color.rgb(46, 204, 113)
                   style = Paint.Style.FILL
               }
-              private var dragMode = 0 // 0=none, 1=move, 2=resizeBR
+              private var dragMode = 0
               private var lastX = 0f
               private var lastY = 0f
 
@@ -189,7 +193,6 @@ jobs:
                   val r = box.right * w
                   val b = box.bottom * h
 
-                  // Kutunun dışını hafif karart
                   canvas.drawRect(0f, 0f, w, t, shadePaint)
                   canvas.drawRect(0f, b, w, h, shadePaint)
                   canvas.drawRect(0f, t, l, b, shadePaint)
@@ -296,7 +299,6 @@ jobs:
                       FrameLayout.LayoutParams.MATCH_PARENT,
                       FrameLayout.LayoutParams.MATCH_PARENT))
 
-                  // Üst kontrol barı
                   val topBar = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER_VERTICAL
@@ -345,7 +347,6 @@ jobs:
                       FrameLayout.LayoutParams.WRAP_CONTENT,
                       Gravity.TOP))
 
-                  // Alt bilgi paneli
                   val bottomBar = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setBackgroundColor(Color.argb(185, 0, 0, 0))
@@ -403,6 +404,28 @@ jobs:
                   }
               }
 
+              private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
+                  if (image.planes.size < 3) return null
+                  val yBuffer = image.planes[0].buffer
+                  val uBuffer = image.planes[1].buffer
+                  val vBuffer = image.planes[2].buffer
+
+                  val ySize = yBuffer.remaining()
+                  val uSize = uBuffer.remaining()
+                  val vSize = vBuffer.remaining()
+
+                  val nv21 = ByteArray(ySize + uSize + vSize)
+                  yBuffer.get(nv21, 0, ySize)
+                  vBuffer.get(nv21, ySize, vSize)
+                  uBuffer.get(nv21, ySize + vSize, uSize)
+
+                  val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
+                  val out = ByteArrayOutputStream()
+                  yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), 85, out)
+                  val bytes = out.toByteArray()
+                  return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+              }
+
               private fun startCamera() {
                   val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
                   cameraProviderFuture.addListener({
@@ -435,7 +458,12 @@ jobs:
                   busy = true
                   lastRunAt = now
                   try {
-                      val bmp = proxy.toBitmap()
+                      val bmp = imageProxyToBitmap(proxy)
+                      if (bmp == null) {
+                          busy = false
+                          proxy.close()
+                          return
+                      }
                       val rot = proxy.imageInfo.rotationDegrees
                       val rotated = if (rot != 0) {
                           val m = Matrix().apply { postRotate(rot.toFloat()) }
@@ -645,4 +673,3 @@ jobs:
         with:
           name: ${{ env.APK_NAME }}
           path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
-run-name: tablet kamera
